@@ -1,0 +1,148 @@
+import { Building2, Eye, LogOut, Menu, RotateCcw, Shield } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
+import { useRBAC } from '@/context/RBACContext';
+import { useTenant } from '@/context/TenantContext';
+import { saasService } from '@/services/saasService';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+
+interface TopBarProps {
+  onOpenMobileMenu: () => void;
+}
+
+export function TopBar({ onOpenMobileMenu }: TopBarProps) {
+  const { session, switchTenant, logout } = useAuth();
+  const { snapshot, refreshSnapshot } = useTenant();
+  const { activeRole, effectiveRole, setSimulatedRoleId, isSimulatingRole } = useRBAC();
+
+  if (!session) return null;
+
+  const handleResetDemo = () => {
+    saasService.resetDemoData();
+    void refreshSnapshot();
+  };
+
+  return (
+    <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-border bg-card/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-card/80 lg:px-6">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="lg:hidden shrink-0"
+          onClick={onOpenMobileMenu}
+          aria-label="Open navigation menu"
+        >
+          <Menu className="h-5 w-5" />
+        </Button>
+
+        {/* Multi-Tenant Workspace Switcher */}
+        <div className="flex items-center gap-2 min-w-0">
+          <Building2 className="hidden h-4 w-4 shrink-0 text-muted-foreground sm:block" />
+          <Select
+            value={session.claims.tenantId}
+            onValueChange={(val) => void switchTenant(val)}
+          >
+            <SelectTrigger
+              aria-label="Switch active tenant workspace"
+              className="h-8 w-[195px] sm:w-[235px] text-xs font-medium"
+            >
+              <SelectValue placeholder="Select organization" />
+            </SelectTrigger>
+            <SelectContent>
+              {session.workspaces.map((ws) => (
+                <SelectItem key={ws.tenantId} value={ws.tenantId}>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="inline-block h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: ws.accentColor }}
+                    />
+                    <span>{ws.tenantName}</span>
+                    <span className="text-[10px] text-muted-foreground">({ws.roleName})</span>
+                  </div>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* JWT Token Version Pill */}
+        <Badge
+          variant="outline"
+          className="hidden md:inline-flex font-mono text-[11px] text-muted-foreground"
+        >
+          JWT v{session.claims.tokenVersion} · {session.claims.tenantSlug}
+        </Badge>
+      </div>
+
+      {/* Right Controls: RBAC Preview + User + Logout */}
+      <div className="flex items-center gap-2">
+        {/* Admin-only RBAC Role Previewer */}
+        {activeRole?.name === 'Admin' && snapshot && (
+          <div className="hidden xl:flex items-center gap-1.5 rounded-brand border border-border bg-muted/40 px-2 py-1">
+            <Eye className="h-3.5 w-3.5 text-muted-foreground" />
+            <span className="text-[11px] text-muted-foreground">RBAC Preview:</span>
+            <Select
+              value={effectiveRole?.id || activeRole.id}
+              onValueChange={(val) =>
+                setSimulatedRoleId(val === activeRole.id ? null : val)
+              }
+            >
+              <SelectTrigger
+                aria-label="Preview RBAC permissions as role"
+                className="h-6 w-[140px] border-0 bg-transparent px-1.5 text-xs font-medium shadow-none focus:ring-0"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {snapshot.roles.map((r) => (
+                  <SelectItem key={r.id} value={r.id}>
+                    {r.name} {r.id === activeRole.id ? '(Yours)' : ''}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+
+        <div className="hidden sm:flex items-center gap-2 rounded-brand border border-border px-2.5 py-1">
+          <Shield className="h-3.5 w-3.5 text-brand-accent" />
+          <div className="text-left leading-tight">
+            <p className="text-xs font-medium text-foreground">{session.user.name}</p>
+            <p className="text-[10px] text-muted-foreground">
+              {isSimulatingRole
+                ? `Preview: ${effectiveRole?.name}`
+                : effectiveRole?.name || session.claims.roleName}
+            </p>
+          </div>
+        </div>
+
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={handleResetDemo}
+          title="Reset demo tenant data"
+          aria-label="Reset demo tenant data"
+        >
+          <RotateCcw className="h-4 w-4 text-muted-foreground" />
+        </Button>
+
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={logout}
+          className="h-8 gap-1.5 text-xs"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">Sign out</span>
+        </Button>
+      </div>
+    </header>
+  );
+}

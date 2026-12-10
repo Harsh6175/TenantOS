@@ -1,0 +1,473 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Lock, Pencil, Plus, RotateCcw, Save, ShieldCheck, Trash2 } from 'lucide-react';
+import { useRBAC } from '@/context/RBACContext';
+import { useTenant } from '@/context/TenantContext';
+import { PERMISSION_CATALOG } from '@/lib/permissions';
+import { Permission, PermissionDefinition } from '@/types/saas';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
+import { StatusAlert, StatusBanner } from '@/components/shared/StatusAlert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+
+export function RolesPage() {
+  const { snapshot } = useTenant();
+  const { can, createRole, updateRolePermissions, updateRoleDetails, deleteRole } = useRBAC();
+
+  const [selectedRoleId, setSelectedRoleId] = useState<string>('');
+  const [draftPermissions, setDraftPermissions] = useState<Permission[]>([]);
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newDesc, setNewDesc] = useState('');
+  const [newPerms, setNewPerms] = useState<Permission[]>(['dashboard:view']);
+
+  const [editOpen, setEditOpen] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<StatusBanner | null>(null);
+
+  const groupedCatalog = useMemo(() => {
+    const groups = new Map<PermissionDefinition['resource'], PermissionDefinition[]>();
+    for (const item of PERMISSION_CATALOG) {
+      const list = groups.get(item.resource) || [];
+      list.push(item);
+      groups.set(item.resource, list);
+    }
+    return Array.from(groups.entries());
+  }, []);
+
+  const roles = snapshot?.roles || [];
+  const members = snapshot?.members || [];
+  const activeRole = roles.find((r) => r.id === selectedRoleId) || roles[0];
+
+  useEffect(() => {
+    if (activeRole) {
+      setDraftPermissions(activeRole.permissions);
+    }
+  }, [activeRole?.id, activeRole?.permissions]);
+
+  if (!snapshot || !activeRole) return null;
+
+  const isLockedAdmin = activeRole.isSystem && activeRole.name === 'Admin';
+  const canEditMatrix = can('roles:update') && !isLockedAdmin;
+
+  const hasUnsavedChanges = useMemo(() => {
+    const savedSet = new Set(activeRole.permissions);
+    if (savedSet.size !== draftPermissions.length) return true;
+    return draftPermissions.some((p) => !savedSet.has(p));
+  }, [activeRole.permissions, draftPermissions]);
+
+  const handleToggleDraft = (perm: Permission, enabled: boolean) => {
+    if (!canEditMatrix) return;
+    setDraftPermissions((prev) =>
+      enabled ? Array.from(new Set([...prev, perm])) : prev.filter((p) => p !== perm)
+    );
+  };
+
+  const handleSavePermissions = async () => {
+    if (!canEditMatrix || !hasUnsavedChanges) return;
+    setSaving(true);
+    setFeedback({ type: 'loading', text: `Saving permission matrix for "${activeRole.name}"...` });
+    try {
+      await updateRolePermissions(activeRole.id, draftPermissions);
+      setFeedback({
+        type: 'ok',
+        text: `Saved ${draftPermissions.length} permission(s) for "${activeRole.name}".`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to save permissions',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCreateRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const created = await createRole(newName, newDesc, newPerms);
+      setSelectedRoleId(created.id);
+      setNewName('');
+      setNewDesc('');
+      setNewPerms(['dashboard:view']);
+      setCreateOpen(false);
+      setFeedback({ type: 'ok', text: `Created custom role "${created.name}".` });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to create role',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openEditModal = () => {
+    setEditName(activeRole.name);
+    setEditDesc(activeRole.description);
+    setEditOpen(true);
+  };
+
+  const handleEditRoleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setFeedback(null);
+    try {
+      await updateRoleDetails(activeRole.id, { name: editName, description: editDesc });
+      setEditOpen(false);
+      setFeedback({ type: 'ok', text: `Updated role details for "${editName}".` });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to update role details',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const confirmDeleteRole = async () => {
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const deletedName = activeRole.name;
+      await deleteRole(activeRole.id);
+      setSelectedRoleId(roles[0]?.id || '');
+      setDeleteConfirmOpen(false);
+      setFeedback({ type: 'ok', text: `Deleted custom role "${deletedName}".` });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to delete role',
+      });
+      setDeleteConfirmOpen(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Roles & Granular RBAC</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Manage baseline system roles (Admin, Manager, Viewer) and create custom tenant-scoped
+            permission sets.
+          </p>
+        </div>
+
+        {can('roles:create') && (
+          <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+            <DialogTrigger asChild>
+              <Button size="sm">
+                <Plus className="h-4 w-4" />
+                New Custom Role
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-h-[85vh] overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle>Create Custom Tenant Role</DialogTitle>
+                <DialogDescription>
+                  Define a least-privilege role scoped exclusively to {snapshot.tenant.name}.
+                </DialogDescription>
+              </DialogHeader>
+              <form onSubmit={handleCreateRole} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="role-name">Role Name</Label>
+                  <Input
+                    id="role-name"
+                    required
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    placeholder="e.g. Security Analyst, Brand Editor"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="role-desc">Description</Label>
+                  <Input
+                    id="role-desc"
+                    value={newDesc}
+                    onChange={(e) => setNewDesc(e.target.value)}
+                    placeholder="What responsibilities this role covers"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Initial Permissions ({newPerms.length} selected)</Label>
+                  <div className="max-h-52 space-y-1.5 overflow-y-auto rounded-brand border border-border p-3">
+                    {PERMISSION_CATALOG.map((p) => {
+                      const checked = newPerms.includes(p.key);
+                      return (
+                        <label
+                          key={p.key}
+                          className="flex cursor-pointer items-center justify-between gap-2 rounded px-2 py-1 hover:bg-muted/60"
+                        >
+                          <div>
+                            <span className="text-xs font-medium">{p.label}</span>
+                            <code className="ml-2 font-mono text-[11px] text-muted-foreground">
+                              {p.key}
+                            </code>
+                          </div>
+                          <Switch
+                            checked={checked}
+                            onCheckedChange={(val) =>
+                              setNewPerms((prev) =>
+                                val ? [...prev, p.key] : prev.filter((k) => k !== p.key)
+                              )
+                            }
+                          />
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+                <DialogFooter>
+                  <Button type="submit" disabled={saving}>
+                    {saving ? 'Creating...' : 'Create Role'}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+        )}
+      </div>
+
+      <StatusAlert status={feedback} onDismiss={() => setFeedback(null)} />
+
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* Role List */}
+        <div className="space-y-2.5 lg:col-span-4">
+          {roles.map((r) => {
+            const count = members.filter((m) => m.roleId === r.id).length;
+            const selected = activeRole.id === r.id;
+            return (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => setSelectedRoleId(r.id)}
+                className={`w-full rounded-brand border p-4 text-left transition-all ${
+                  selected
+                    ? 'border-brand-accent bg-brand-tint/70 shadow-sm'
+                    : 'border-border bg-card hover:bg-muted/40'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-brand-accent" />
+                    <span className="text-sm font-semibold">{r.name}</span>
+                  </div>
+                  <Badge variant={r.isSystem ? 'secondary' : 'brand'} className="text-[10px]">
+                    {r.isSystem ? 'System' : 'Custom'}
+                  </Badge>
+                </div>
+                <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground">
+                  {r.description}
+                </p>
+                <div className="mt-3 flex items-center justify-between font-mono text-[11px] text-muted-foreground">
+                  <span>{r.permissions.length} permissions</span>
+                  <span>
+                    {count} member{count === 1 ? '' : 's'}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Permission Matrix */}
+        <Card className="lg:col-span-8">
+          <CardHeader className="border-b border-border pb-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <CardTitle className="text-lg">{activeRole.name} Permission Matrix</CardTitle>
+                  {isLockedAdmin && (
+                    <Badge variant="outline" className="gap-1 text-[11px]">
+                      <Lock className="h-3 w-3" />
+                      Locked Baseline
+                    </Badge>
+                  )}
+                  {hasUnsavedChanges && (
+                    <Badge variant="warning" className="text-[11px]">
+                      Unsaved Changes
+                    </Badge>
+                  )}
+                </div>
+                <CardDescription className="mt-1">{activeRole.description}</CardDescription>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {can('roles:update') && !isLockedAdmin && (
+                  <Button variant="outline" size="sm" onClick={openEditModal}>
+                    <Pencil className="h-3.5 w-3.5" />
+                    Edit Role
+                  </Button>
+                )}
+
+                {!activeRole.isSystem && can('roles:delete') && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="text-red-600 hover:text-red-700"
+                    onClick={() => setDeleteConfirmOpen(true)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete Role
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {canEditMatrix && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-brand border border-border bg-muted/40 px-3 py-2">
+                <span className="text-xs text-muted-foreground">
+                  {hasUnsavedChanges
+                    ? `${draftPermissions.length} permissions staged — save to apply across routes & nav.`
+                    : `${draftPermissions.length} active permission(s) synced.`}
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={!hasUnsavedChanges || saving}
+                    onClick={() => setDraftPermissions(activeRole.permissions)}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Discard
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!hasUnsavedChanges || saving}
+                    onClick={() => void handleSavePermissions()}
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {saving ? 'Saving...' : 'Save Permission Changes'}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </CardHeader>
+
+          <CardContent className="space-y-6 pt-5">
+            {groupedCatalog.map(([resource, perms]) => (
+              <div key={resource} className="space-y-2.5">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  {resource}
+                </h4>
+                <div className="divide-y divide-border rounded-brand border border-border">
+                  {perms.map((p) => {
+                    const enabled = draftPermissions.includes(p.key);
+                    return (
+                      <div
+                        key={p.key}
+                        className="flex items-center justify-between gap-4 px-4 py-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-medium text-foreground">
+                              {p.label}
+                            </span>
+                            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                              {p.key}
+                            </code>
+                          </div>
+                          <p className="mt-0.5 text-xs text-muted-foreground">{p.description}</p>
+                        </div>
+                        <Switch
+                          aria-label={`Toggle ${p.key} for ${activeRole.name}`}
+                          checked={enabled}
+                          disabled={!canEditMatrix || saving}
+                          onCheckedChange={(val) => handleToggleDraft(p.key, val)}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Edit Role Details Dialog */}
+      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit Role Details</DialogTitle>
+            <DialogDescription>
+              {activeRole.isSystem
+                ? 'System role names are locked; you can customize its workspace description.'
+                : 'Rename this custom role or update its operational description.'}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleEditRoleSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-role-name">Role Name</Label>
+              <Input
+                id="edit-role-name"
+                required
+                disabled={activeRole.isSystem}
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-role-desc">Description</Label>
+              <Input
+                id="edit-role-desc"
+                value={editDesc}
+                onChange={(e) => setEditDesc(e.target.value)}
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving}
+                onClick={() => setEditOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={saving}>
+                {saving ? 'Saving...' : 'Save Role Details'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Role Confirmation */}
+      <ConfirmDialog
+        open={deleteConfirmOpen}
+        onOpenChange={setDeleteConfirmOpen}
+        title={`Delete Custom Role "${activeRole.name}"?`}
+        description="This custom role will be permanently removed from the tenant. Roles with assigned members cannot be deleted until members are reassigned."
+        confirmLabel="Delete Role"
+        loading={saving}
+        onConfirm={confirmDeleteRole}
+      />
+    </div>
+  );
+}
