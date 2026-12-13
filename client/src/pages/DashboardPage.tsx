@@ -6,6 +6,7 @@ import {
   Download,
   KeyRound,
   Loader2,
+  RefreshCw,
   Server,
   ShieldCheck,
   Users,
@@ -14,6 +15,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useRBAC } from '@/context/RBACContext';
 import { useTenant } from '@/context/TenantContext';
 import { formatCurrency, formatNumber, formatRelativeTime } from '@/lib/utils';
+import { buildDashboardMockData } from '@/services/dashboardMockData';
 import { ApiUsageChart } from '@/components/shared/ApiUsageChart';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { StatusAlert, StatusBanner } from '@/components/shared/StatusAlert';
@@ -23,9 +25,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 
 export function DashboardPage() {
   const { session } = useAuth();
-  const { snapshot, isLoading } = useTenant();
+  const { snapshot, isLoading, refreshSnapshot } = useTenant();
   const { can, effectiveRole, effectivePermissions } = useRBAC();
   const [exportStatus, setExportStatus] = useState<StatusBanner | null>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   if (isLoading && !snapshot) {
     return (
@@ -45,14 +49,32 @@ export function DashboardPage() {
     );
   }
 
-  const { tenant, members, roles, apiKeys, auditLogs } = snapshot;
+  const { tenant, members, roles, auditLogs } = snapshot;
   const activeMembersList = members.filter((m) => m.status === 'active');
-  const activeKeys = apiKeys.filter((k) => !k.revokedAt).length;
-  const quotaPct = Math.min(100, Math.round((tenant.apiCallsUsed / tenant.apiQuotaMonthly) * 100));
-  const seatPct = Math.min(100, Math.round((activeMembersList.length / tenant.seatsLimit) * 100));
+  const dashboard = buildDashboardMockData(snapshot, refreshTick);
+  const { stats, series } = dashboard;
 
   const roleNameById = (roleId: string) =>
     roles.find((r) => r.id === roleId)?.name || 'Member';
+
+  const handleRefreshDashboard = async () => {
+    setIsRefreshing(true);
+    try {
+      await refreshSnapshot();
+      setRefreshTick((tick) => tick + 1);
+      setExportStatus({
+        type: 'ok',
+        text: 'Dashboard telemetry refreshed from the demo tenant data source.',
+      });
+    } catch (err) {
+      setExportStatus({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to refresh dashboard telemetry.',
+      });
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
 
   const handleExportTelemetry = () => {
     const payload = {
@@ -60,24 +82,30 @@ export function DashboardPage() {
       tenantId: tenant.id,
       tenantName: tenant.name,
       plan: tenant.plan,
-      apiCallsUsed: tenant.apiCallsUsed,
-      apiQuotaMonthly: tenant.apiQuotaMonthly,
+      stats,
+      usage: {
+        window: `${series.length} days`,
+        totals: dashboard.totals,
+        series,
+      },
       activeMembers: activeMembersList.length,
-      usageSeries: tenant.usageSeries,
       recentAuditLogs: auditLogs.slice(0, 10),
     };
+    const fileName = `${tenant.slug}-telemetry-export.json`;
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: 'application/json',
     });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${tenant.slug}-telemetry-export.json`;
+    link.download = fileName;
+    document.body.appendChild(link);
     link.click();
-    URL.revokeObjectURL(url);
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
     setExportStatus({
       type: 'ok',
-      text: `Exported ${tenant.slug}-telemetry-export.json (${tenant.usageSeries.length} daily records).`,
+      text: `Exported ${fileName} (${series.length} daily records, ${dashboard.totals.requests.toLocaleString()} requests).`,
     });
   };
 
@@ -106,6 +134,16 @@ export function DashboardPage() {
           <Badge variant="outline" className="font-mono text-xs">
             Region: {tenant.region}
           </Badge>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void handleRefreshDashboard()}
+            disabled={isRefreshing || isLoading}
+            title="Refresh dashboard telemetry"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
           {can('dashboard:export') && (
             <Button variant="outline" size="sm" onClick={handleExportTelemetry}>
               <Download className="h-3.5 w-3.5" />
@@ -128,15 +166,15 @@ export function DashboardPage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-semibold tabular-nums">
-              {formatNumber(tenant.apiCallsUsed)}
+              {formatNumber(stats.monthlyApiCalls)}
             </div>
             <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-              of {formatNumber(tenant.apiQuotaMonthly)} quota ({quotaPct}%)
+              of {formatNumber(stats.monthlyQuota)} quota ({stats.quotaPct}%)
             </p>
             <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-muted">
               <div
                 className="h-full rounded-full transition-all duration-300"
-                style={{ width: `${quotaPct}%`, backgroundColor: 'var(--brand-accent)' }}
+                style={{ width: `${stats.quotaPct}%`, backgroundColor: 'var(--brand-accent)' }}
               />
             </div>
           </CardContent>
@@ -151,19 +189,18 @@ export function DashboardPage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-semibold tabular-nums">
-              {activeMembersList.length}{' '}
+              {stats.activeSeats}{' '}
               <span className="text-sm font-normal text-muted-foreground">
-                / {tenant.seatsLimit}
+                / {stats.seatsLimit}
               </span>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              {snapshot.invitations.filter((i) => i.status === 'pending').length} pending
-              invitation(s)
+              {stats.pendingInvitations} pending invitation(s)
             </p>
             <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-muted">
               <div
                 className="h-full rounded-full bg-emerald-600 transition-all duration-300"
-                style={{ width: `${seatPct}%` }}
+                style={{ width: `${stats.seatPct}%` }}
               />
             </div>
           </CardContent>
@@ -179,14 +216,14 @@ export function DashboardPage() {
           <CardContent>
             <div className="flex items-baseline gap-2">
               <span className="text-2xl font-semibold tabular-nums">
-                {tenant.p95LatencyMs} ms
+                {stats.p95LatencyMs} ms
               </span>
               <Badge variant="success" className="text-[10px]">
-                {tenant.uptimePct}% SLA
+                {stats.uptimePct}% SLA
               </Badge>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              {tenant.activeDeployments} isolated service workers running
+              {stats.activeDeployments} isolated service workers running
             </p>
           </CardContent>
         </Card>
@@ -200,11 +237,11 @@ export function DashboardPage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-semibold tabular-nums">
-              {formatCurrency(tenant.monthlySpendUsd)}
+              {formatCurrency(stats.monthlySpendUsd)}
               <span className="text-xs font-normal text-muted-foreground">/mo</span>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              {activeKeys} active scoped API key{activeKeys === 1 ? '' : 's'}
+              {stats.activeApiKeys} active scoped API key{stats.activeApiKeys === 1 ? '' : 's'}
             </p>
           </CardContent>
         </Card>
@@ -215,8 +252,8 @@ export function DashboardPage() {
         <div className="lg:col-span-7">
           <ApiUsageChart
             title="Tenant API Traffic (7 Days)"
-            description={`Scoped strictly to ${tenant.slug} gateways`}
-            series={tenant.usageSeries}
+            description={`Scoped strictly to ${tenant.slug} gateways · rolling 7-day mock telemetry`}
+            series={series}
           />
         </div>
 
