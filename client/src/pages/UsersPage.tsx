@@ -84,11 +84,11 @@ export function UsersPage() {
     roles.find((r) => r.id === roleId)?.name || 'Unknown';
 
   const filteredMembers = members.filter((m) => {
-    const q = search.toLowerCase();
+    const q = search.trim().toLowerCase();
     const matchesSearch =
+      q === '' ||
       m.name.toLowerCase().includes(q) ||
-      m.email.toLowerCase().includes(q) ||
-      m.title.toLowerCase().includes(q);
+      m.email.toLowerCase().includes(q);
     const matchesRole = roleFilter === 'all' || m.roleId === roleFilter;
     const matchesStatus = statusFilter === 'all' || m.status === statusFilter;
     return matchesSearch && matchesRole && matchesStatus;
@@ -384,8 +384,9 @@ export function UsersPage() {
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search name or email..."
+                placeholder="Search by name or email..."
                 className="h-8 pl-8 text-xs"
+                aria-label="Search users by name or email"
               />
             </div>
             <Select value={roleFilter} onValueChange={setRoleFilter}>
@@ -421,8 +422,8 @@ export function UsersPage() {
           <Card>
             {filteredMembers.length === 0 ? (
               <EmptyState
-                title="No matching workspace members"
-                description="Try clearing your search query or adjusting the role and status filters."
+                title="No users found"
+                description="No users match your search. Try a different name or email, or clear filters."
                 action={
                   <Button
                     variant="outline"
