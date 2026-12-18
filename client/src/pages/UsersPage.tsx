@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
   CheckCircle,
@@ -75,6 +75,10 @@ export function UsersPage() {
   const [deleteTarget, setDeleteTarget] = useState<TenantMember | null>(null);
   const [mutating, setMutating] = useState(false);
   const [feedback, setFeedback] = useState<StatusBanner | null>(null);
+
+  useEffect(() => {
+    setRoleFilter('all');
+  }, [snapshot?.tenant.id]);
 
   if (!snapshot || !session) return null;
 
@@ -390,7 +394,7 @@ export function UsersPage() {
               />
             </div>
             <Select value={roleFilter} onValueChange={setRoleFilter}>
-              <SelectTrigger className="h-8 w-36 text-xs">
+              <SelectTrigger className="h-8 w-36 text-xs" aria-label="Filter users by role">
                 <SelectValue placeholder="All roles" />
               </SelectTrigger>
               <SelectContent>
