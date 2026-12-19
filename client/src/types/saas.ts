@@ -83,7 +83,7 @@ export interface TenantMember {
   email: string;
   title: string;
   roleId: string;
-  status: 'active' | 'suspended';
+  status: 'active' | 'suspended' | 'pending';
   tokenVersion: number;
   lastActiveAt: string;
   joinedAt: string;

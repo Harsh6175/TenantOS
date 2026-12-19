@@ -59,11 +59,15 @@ export function UsersPage() {
 
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'pending' | 'suspended'>(
+    'all'
+  );
 
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteName, setInviteName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRoleId, setInviteRoleId] = useState('');
+  const [inviteError, setInviteError] = useState<string | null>(null);
   const [generatedToken, setGeneratedToken] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
 
@@ -134,23 +138,41 @@ export function UsersPage() {
 
   const handleInviteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setInviteError(null);
+
+    const trimmedName = inviteName.trim();
+    const trimmedEmail = inviteEmail.trim();
     const chosenRoleId =
       inviteRoleId || roles.find((r) => r.name === 'Viewer')?.id || roles[0]?.id;
-    if (!chosenRoleId) return;
+
+    if (!trimmedName) {
+      setInviteError('Full name is required.');
+      return;
+    }
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setInviteError('Please enter a valid work email address.');
+      return;
+    }
+    if (!chosenRoleId) {
+      setInviteError('Please select a role.');
+      return;
+    }
 
     setMutating(true);
     setFeedback(null);
     try {
-      const res = await saasService.inviteUser(session, inviteEmail, chosenRoleId);
-      setGeneratedToken(res.rawToken);
+      const res = await saasService.inviteUser(session, trimmedEmail, chosenRoleId, trimmedName);
+      setInviteName('');
       setInviteEmail('');
+      setInviteRoleId('');
+      setInviteOpen(false);
       await refreshSnapshot();
-      setFeedback({ type: 'ok', text: `Invitation issued for ${res.invitation.email}` });
-    } catch (err) {
       setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Failed to invite user',
+        type: 'ok',
+        text: `Invitation sent to ${trimmedName} (${res.invitation.email}). Added to users table with Pending status.`,
       });
+    } catch (err) {
+      setInviteError(err instanceof Error ? err.message : 'Failed to invite user');
     } finally {
       setMutating(false);
     }
@@ -282,27 +304,39 @@ export function UsersPage() {
               if (!open) {
                 setGeneratedToken(null);
                 setCopiedToken(false);
+                setInviteError(null);
               }
             }}
           >
             <DialogTrigger asChild>
               <Button size="sm">
                 <MailPlus className="h-4 w-4" />
-                Invite Member
+                Invite User
               </Button>
             </DialogTrigger>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>Invite Member to {tenant.branding.companyName}</DialogTitle>
+                <DialogTitle>Invite User to {tenant.branding.companyName}</DialogTitle>
                 <DialogDescription>
-                  Generates a single-use invitation token (SHA-256 hashed at rest, 7-day TTL).
+                  Send a workspace invitation and add the user with Pending status.
                 </DialogDescription>
               </DialogHeader>
 
               {!generatedToken ? (
-                <form onSubmit={handleInviteSubmit} className="space-y-4">
+                <form onSubmit={handleInviteSubmit} noValidate className="space-y-4">
                   <div className="space-y-1.5">
-                    <Label htmlFor="invite-email">Work Email Address</Label>
+                    <Label htmlFor="invite-name">Full Name</Label>
+                    <Input
+                      id="invite-name"
+                      type="text"
+                      required
+                      value={inviteName}
+                      onChange={(e) => setInviteName(e.target.value)}
+                      placeholder="Alex Rivera"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="invite-email">Email Address</Label>
                     <Input
                       id="invite-email"
                       type="email"
@@ -313,26 +347,45 @@ export function UsersPage() {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label>Assign RBAC Role</Label>
+                    <Label>Role</Label>
                     <Select
                       value={inviteRoleId || roles.find((r) => r.name === 'Viewer')?.id || ''}
                       onValueChange={setInviteRoleId}
                     >
-                      <SelectTrigger>
+                      <SelectTrigger aria-label="Select role for invited user">
                         <SelectValue placeholder="Choose role" />
                       </SelectTrigger>
                       <SelectContent>
                         {roles.map((r) => (
                           <SelectItem key={r.id} value={r.id}>
-                            {r.name} ({r.permissions.length} perms)
+                            {r.name}
                           </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
                   </div>
-                  <DialogFooter>
+                  {inviteError && (
+                    <div
+                      role="alert"
+                      className="rounded-brand border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+                    >
+                      {inviteError}
+                    </div>
+                  )}
+                  <DialogFooter className="gap-2 sm:gap-0">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={mutating}
+                      onClick={() => {
+                        setInviteError(null);
+                        setInviteOpen(false);
+                      }}
+                    >
+                      Cancel
+                    </Button>
                     <Button type="submit" disabled={mutating}>
-                      {mutating ? 'Issuing...' : 'Generate Invitation Token'}
+                      {mutating ? 'Sending...' : 'Send Invitation'}
                     </Button>
                   </DialogFooter>
                 </form>
@@ -408,7 +461,9 @@ export function UsersPage() {
             </Select>
             <Select
               value={statusFilter}
-              onValueChange={(v) => setStatusFilter(v as 'all' | 'active' | 'suspended')}
+              onValueChange={(v) =>
+                setStatusFilter(v as 'all' | 'active' | 'pending' | 'suspended')
+              }
             >
               <SelectTrigger className="h-8 w-32 text-xs">
                 <SelectValue placeholder="Status" />
@@ -416,6 +471,7 @@ export function UsersPage() {
               <SelectContent>
                 <SelectItem value="all">All Status</SelectItem>
                 <SelectItem value="active">Active</SelectItem>
+                <SelectItem value="pending">Pending</SelectItem>
                 <SelectItem value="suspended">Suspended</SelectItem>
               </SelectContent>
             </Select>
@@ -510,8 +566,16 @@ export function UsersPage() {
                           )}
                         </TableCell>
                         <TableCell>
-                          <Badge variant={m.status === 'active' ? 'success' : 'destructive'}>
-                            {m.status}
+                          <Badge
+                            variant={
+                              m.status === 'active'
+                                ? 'success'
+                                : m.status === 'pending'
+                                ? 'warning'
+                                : 'destructive'
+                            }
+                          >
+                            {m.status === 'pending' ? 'Pending' : m.status}
                           </Badge>
                         </TableCell>
                         <TableCell className="font-mono text-xs text-muted-foreground">
@@ -533,7 +597,7 @@ export function UsersPage() {
                                 <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
                               </Button>
                             )}
-                            {can('users:suspend') && !isSelf && (
+                            {can('users:suspend') && !isSelf && m.status !== 'pending' && (
                               <Button
                                 variant="ghost"
                                 size="icon"

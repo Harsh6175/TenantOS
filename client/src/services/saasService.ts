@@ -301,14 +301,15 @@ export const saasService = {
   async inviteUser(
     session: AuthSession,
     email: string,
-    roleId: string
+    roleId: string,
+    fullName?: string
   ): Promise<{ invitation: Invitation; rawToken: string }> {
     if (isLiveBackendEnabled()) {
       return apiRequest<{ invitation: Invitation; rawToken: string }>('/users/invite', {
         method: 'POST',
         token: session.accessToken,
         tenantId: session.claims.tenantId,
-        body: JSON.stringify({ email, roleId }),
+        body: JSON.stringify({ email, roleId, name: fullName }),
       });
     }
 
@@ -329,13 +330,14 @@ export const saasService = {
       (m) => m.tenantId === session.claims.tenantId && m.email.toLowerCase() === normalized
     );
     if (alreadyMember) {
-      throw new Error('User is already an active or suspended member of this tenant');
+      throw new Error('User is already an active, pending, or suspended member of this tenant');
     }
 
     const randomHex = Array.from(crypto.getRandomValues(new Uint8Array(16)))
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
     const rawToken = `tos_inv_${randomHex}`;
+    const nowIso = new Date().toISOString();
     const invitation: Invitation = {
       id: `inv_${Date.now()}`,
       tenantId: session.claims.tenantId,
@@ -345,10 +347,32 @@ export const saasService = {
       tokenPreview: `${rawToken.slice(0, 12)}...${rawToken.slice(-4)}`,
       status: 'pending',
       expiresAt: new Date(Date.now() + 7 * 86400_000).toISOString(),
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
+    };
+
+    const localPart = normalized.split('@')[0] || 'member';
+    const derivedName = localPart
+      .split(/[._-]+/)
+      .filter(Boolean)
+      .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
+      .join(' ');
+
+    const pendingMember: TenantMember = {
+      id: `mem_inv_${Date.now()}`,
+      tenantId: session.claims.tenantId,
+      userId: `usr_pending_${Date.now()}`,
+      name: fullName?.trim() || derivedName || normalized,
+      email: normalized,
+      title: 'Invited Member',
+      roleId,
+      status: 'pending',
+      tokenVersion: 1,
+      lastActiveAt: nowIso,
+      joinedAt: nowIso,
     };
 
     store.invitations.unshift(invitation);
+    store.members.unshift(pendingMember);
     saveMockStore(store);
 
     appendAudit(
@@ -385,6 +409,14 @@ export const saasService = {
     );
     if (!inv) throw new Error('Invitation not found in this tenant');
     inv.status = 'revoked';
+    store.members = store.members.filter(
+      (m) =>
+        !(
+          m.tenantId === session.claims.tenantId &&
+          m.email.toLowerCase() === inv.email.toLowerCase() &&
+          m.status === 'pending'
+        )
+    );
     saveMockStore(store);
 
     appendAudit(
@@ -628,34 +660,51 @@ export const saasService = {
       throw new Error('Pending invitation not found');
     }
 
-    const activeCount = store.members.filter((m) => m.tenantId === tenant.id).length;
-    if (activeCount >= tenant.seatsLimit) {
-      throw new Error(`Seat limit (${tenant.seatsLimit}) reached. Upgrade plan to add more members.`);
+    const existingPending = store.members.find(
+      (m) =>
+        m.tenantId === tenant.id &&
+        m.email.toLowerCase() === inv.email.toLowerCase() &&
+        m.status === 'pending'
+    );
+
+    let memberRecord: TenantMember;
+    if (existingPending) {
+      existingPending.status = 'active';
+      existingPending.title = 'Workspace Member';
+      existingPending.lastActiveAt = new Date().toISOString();
+      memberRecord = existingPending;
+    } else {
+      const activeCount = store.members.filter((m) => m.tenantId === tenant.id).length;
+      if (activeCount >= tenant.seatsLimit) {
+        throw new Error(
+          `Seat limit (${tenant.seatsLimit}) reached. Upgrade plan to add more members.`
+        );
+      }
+
+      const localPart = inv.email.split('@')[0] || 'member';
+      const derivedName = localPart
+        .split(/[._-]+/)
+        .filter(Boolean)
+        .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
+        .join(' ');
+
+      memberRecord = {
+        id: `mem_${Date.now()}`,
+        tenantId: tenant.id,
+        userId: `usr_inv_${Date.now()}`,
+        name: derivedName || inv.email,
+        email: inv.email,
+        title: 'Workspace Member',
+        roleId: inv.roleId,
+        status: 'active',
+        tokenVersion: 1,
+        lastActiveAt: new Date().toISOString(),
+        joinedAt: new Date().toISOString(),
+      };
+      store.members.unshift(memberRecord);
     }
 
-    const localPart = inv.email.split('@')[0] || 'member';
-    const derivedName = localPart
-      .split(/[._-]+/)
-      .filter(Boolean)
-      .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
-      .join(' ');
-
-    const newMember: TenantMember = {
-      id: `mem_${Date.now()}`,
-      tenantId: tenant.id,
-      userId: `usr_inv_${Date.now()}`,
-      name: derivedName || inv.email,
-      email: inv.email,
-      title: 'Workspace Member',
-      roleId: inv.roleId,
-      status: 'active',
-      tokenVersion: 1,
-      lastActiveAt: new Date().toISOString(),
-      joinedAt: new Date().toISOString(),
-    };
-
     inv.status = 'accepted';
-    store.members.unshift(newMember);
     saveMockStore(store);
 
     appendAudit(
@@ -667,7 +716,7 @@ export const saasService = {
       'allowed',
       'Invitation accepted and member provisioned inside tenant partition'
     );
-    return newMember;
+    return memberRecord;
   },
 
   async createRole(
