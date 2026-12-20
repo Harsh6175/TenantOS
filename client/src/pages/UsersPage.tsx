@@ -73,8 +73,9 @@ export function UsersPage() {
 
   const [editingMember, setEditingMember] = useState<TenantMember | null>(null);
   const [editName, setEditName] = useState('');
-  const [editTitle, setEditTitle] = useState('');
+  const [editEmail, setEditEmail] = useState('');
   const [editRoleId, setEditRoleId] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
 
   const [deleteTarget, setDeleteTarget] = useState<TenantMember | null>(null);
   const [mutating, setMutating] = useState(false);
@@ -105,32 +106,61 @@ export function UsersPage() {
   const openEditModal = (m: TenantMember) => {
     setEditingMember(m);
     setEditName(m.name);
-    setEditTitle(m.title);
+    setEditEmail(m.email);
     setEditRoleId(m.roleId);
+    setEditError(null);
+  };
+
+  const closeEditModal = () => {
+    setEditingMember(null);
+    setEditError(null);
   };
 
   const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setEditError(null);
     if (!editingMember) return;
+
+    const trimmedName = editName.trim();
+    const trimmedEmail = editEmail.trim().toLowerCase();
+    if (!trimmedName) {
+      setEditError('Full name is required.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setEditError('Please enter a valid email address.');
+      return;
+    }
+    if (!editRoleId) {
+      setEditError('Please select a role.');
+      return;
+    }
+    if (
+      members.some(
+        (m) =>
+          m.id !== editingMember.id && m.email.toLowerCase() === trimmedEmail
+      )
+    ) {
+      setEditError('Another user already uses this email address.');
+      return;
+    }
+
     setMutating(true);
-    setFeedback({ type: 'loading', text: `Saving changes for ${editingMember.email}...` });
+    setFeedback({ type: 'loading', text: `Saving changes for ${trimmedEmail}...` });
     try {
       const updated = await saasService.updateMemberProfile(session, editingMember.id, {
-        name: editName,
-        title: editTitle,
+        name: trimmedName,
+        email: trimmedEmail,
         roleId: editRoleId,
       });
       await refreshSnapshot();
-      setEditingMember(null);
+      closeEditModal();
       setFeedback({
         type: 'ok',
-        text: `Updated ${updated.name} (${roleNameById(updated.roleId)} · JWT v${updated.tokenVersion}).`,
+        text: `Updated ${updated.name} (${updated.email} · ${roleNameById(updated.roleId)} · JWT v${updated.tokenVersion}).`,
       });
     } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Failed to update user',
-      });
+      setEditError(err instanceof Error ? err.message : 'Failed to update user');
     } finally {
       setMutating(false);
     }
@@ -731,39 +761,42 @@ export function UsersPage() {
       <Dialog
         open={Boolean(editingMember)}
         onOpenChange={(open) => {
-          if (!open) setEditingMember(null);
+          if (!open) closeEditModal();
         }}
       >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Edit Workspace Member</DialogTitle>
             <DialogDescription>
-              Update member profile and role assignment for{' '}
-              <span className="font-mono text-xs">{editingMember?.email}</span>.
+              Update details and role assignment for{' '}
+              <span className="font-mono text-xs">{editingMember?.name}</span>.
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleEditSubmit} className="space-y-4">
+          <form onSubmit={handleEditSubmit} noValidate className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="edit-member-name">Full Name</Label>
               <Input
                 id="edit-member-name"
+                type="text"
                 required
                 value={editName}
                 onChange={(e) => setEditName(e.target.value)}
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="edit-member-title">Job Title</Label>
+              <Label htmlFor="edit-member-email">Email Address</Label>
               <Input
-                id="edit-member-title"
-                value={editTitle}
-                onChange={(e) => setEditTitle(e.target.value)}
+                id="edit-member-email"
+                type="email"
+                required
+                value={editEmail}
+                onChange={(e) => setEditEmail(e.target.value)}
               />
             </div>
             <div className="space-y-1.5">
               <Label>Assigned RBAC Role</Label>
               <Select value={editRoleId} onValueChange={setEditRoleId}>
-                <SelectTrigger>
+                <SelectTrigger aria-label="Select role for edited user">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -775,17 +808,20 @@ export function UsersPage() {
                 </SelectContent>
               </Select>
             </div>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={mutating}
-                onClick={() => setEditingMember(null)}
+            {editError && (
+              <div
+                role="alert"
+                className="rounded-brand border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
               >
+                {editError}
+              </div>
+            )}
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={mutating} onClick={closeEditModal}>
                 Cancel
               </Button>
               <Button type="submit" disabled={mutating}>
-                {mutating ? 'Saving...' : 'Save User Changes'}
+                {mutating ? 'Saving...' : 'Save Changes'}
               </Button>
             </DialogFooter>
           </form>

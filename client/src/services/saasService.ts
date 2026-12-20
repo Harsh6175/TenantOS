@@ -573,7 +573,7 @@ export const saasService = {
   async updateMemberProfile(
     session: AuthSession,
     memberId: string,
-    updates: { name: string; title: string; roleId: string }
+    updates: { name: string; email: string; roleId: string }
   ): Promise<TenantMember> {
     if (isLiveBackendEnabled()) {
       return apiRequest<TenantMember>(`/users/${memberId}`, {
@@ -596,8 +596,21 @@ export const saasService = {
     if (!member) throw new Error('Member not found in active tenant');
 
     const trimmedName = updates.name.trim();
-    const trimmedTitle = updates.title.trim();
+    const trimmedEmail = updates.email.trim().toLowerCase();
     if (!trimmedName) throw new Error('Member name is required');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      throw new Error('Please enter a valid email address');
+    }
+    if (
+      store.members.some(
+        (m) =>
+          m.id !== member.id &&
+          m.tenantId === session.claims.tenantId &&
+          m.email.toLowerCase() === trimmedEmail
+      )
+    ) {
+      throw new Error('Another user already uses this email address');
+    }
 
     if (updates.roleId !== member.roleId) {
       const targetRole = store.roles.find(
@@ -621,8 +634,20 @@ export const saasService = {
       member.tokenVersion += 1;
     }
 
+    const previousEmail = member.email;
     member.name = trimmedName;
-    member.title = trimmedTitle || 'Team Member';
+    member.email = trimmedEmail;
+    if (member.status === 'pending') {
+      store.invitations.forEach((inv) => {
+        if (
+          inv.tenantId === session.claims.tenantId &&
+          inv.status === 'pending' &&
+          inv.email.toLowerCase() === previousEmail.toLowerCase()
+        ) {
+          inv.email = trimmedEmail;
+        }
+      });
+    }
     saveMockStore(store);
 
     appendAudit(
@@ -632,7 +657,7 @@ export const saasService = {
       'users:update',
       member.email,
       'allowed',
-      `Updated member profile (${member.name} · ${member.title})`
+      `Updated member profile (${member.name} · ${member.email})`
     );
     return member;
   },
