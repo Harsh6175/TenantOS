@@ -78,6 +78,7 @@ export function UsersPage() {
   const [editError, setEditError] = useState<string | null>(null);
 
   const [deleteTarget, setDeleteTarget] = useState<TenantMember | null>(null);
+  const [deactivateTarget, setDeactivateTarget] = useState<TenantMember | null>(null);
   const [mutating, setMutating] = useState(false);
   const [feedback, setFeedback] = useState<StatusBanner | null>(null);
 
@@ -91,6 +92,9 @@ export function UsersPage() {
 
   const roleNameById = (roleId: string) =>
     roles.find((r) => r.id === roleId)?.name || 'Unknown';
+
+  const statusLabel = (status: TenantMember['status']) =>
+    status === 'active' ? 'Active' : status === 'pending' ? 'Pending' : 'Inactive';
 
   const filteredMembers = members.filter((m) => {
     const q = search.trim().toLowerCase();
@@ -236,7 +240,7 @@ export function UsersPage() {
       await refreshSnapshot();
       setFeedback({
         type: 'ok',
-        text: `${updated.email} is now ${updated.status} (JWT tokenVersion -> v${updated.tokenVersion})`,
+        text: `${updated.email} is now ${statusLabel(updated.status)} (JWT tokenVersion -> v${updated.tokenVersion})`,
       });
     } catch (err) {
       setFeedback({
@@ -246,6 +250,20 @@ export function UsersPage() {
     } finally {
       setMutating(false);
     }
+  };
+
+  const requestStatusToggle = (member: TenantMember) => {
+    if (member.status === 'active') {
+      setDeactivateTarget(member);
+      return;
+    }
+    void handleToggleStatus(member.id);
+  };
+
+  const confirmDeactivateMember = async () => {
+    if (!deactivateTarget) return;
+    await handleToggleStatus(deactivateTarget.id);
+    setDeactivateTarget(null);
   };
 
   const confirmDeleteMember = async () => {
@@ -502,7 +520,7 @@ export function UsersPage() {
                 <SelectItem value="all">All Status</SelectItem>
                 <SelectItem value="active">Active</SelectItem>
                 <SelectItem value="pending">Pending</SelectItem>
-                <SelectItem value="suspended">Suspended</SelectItem>
+                <SelectItem value="suspended">Inactive</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -605,7 +623,7 @@ export function UsersPage() {
                                 : 'destructive'
                             }
                           >
-                            {m.status === 'pending' ? 'Pending' : m.status}
+                            {statusLabel(m.status)}
                           </Badge>
                         </TableCell>
                         <TableCell className="font-mono text-xs text-muted-foreground">
@@ -635,7 +653,10 @@ export function UsersPage() {
                                 title={
                                   m.status === 'active' ? 'Deactivate user' : 'Activate user'
                                 }
-                                onClick={() => void handleToggleStatus(m.id)}
+                                aria-label={
+                                  m.status === 'active' ? 'Deactivate user' : 'Activate user'
+                                }
+                                onClick={() => requestStatusToggle(m)}
                               >
                                 {m.status === 'active' ? (
                                   <UserX className="h-4 w-4 text-amber-600" />
@@ -827,6 +848,19 @@ export function UsersPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Deactivate User Confirmation */}
+      <ConfirmDialog
+        open={Boolean(deactivateTarget)}
+        onOpenChange={(open) => {
+          if (!open && !mutating) setDeactivateTarget(null);
+        }}
+        title="Deactivate Workspace Member?"
+        description={`Are you sure you want to deactivate ${deactivateTarget?.name} (${deactivateTarget?.email})? Their active JWT sessions will be invalidated immediately.`}
+        confirmLabel="Deactivate User"
+        loading={mutating}
+        onConfirm={confirmDeactivateMember}
+      />
 
       {/* Delete User Confirmation */}
       <ConfirmDialog
