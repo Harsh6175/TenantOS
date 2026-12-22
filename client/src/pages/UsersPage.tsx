@@ -275,7 +275,7 @@ export function UsersPage() {
       await refreshSnapshot();
       setFeedback({
         type: 'ok',
-        text: `Removed ${deleteTarget.email} from ${tenant.name}.`,
+        text: `Removed ${deleteTarget.name} (${deleteTarget.email}) from ${tenant.name}.`,
       });
       setDeleteTarget(null);
     } catch (err) {
@@ -671,6 +671,7 @@ export function UsersPage() {
                                 size="icon"
                                 disabled={mutating}
                                 title="Delete user"
+                                aria-label="Delete user"
                                 onClick={() => setDeleteTarget(m)}
                               >
                                 <Trash2 className="h-4 w-4 text-red-600" />
@@ -869,7 +870,7 @@ export function UsersPage() {
           if (!open) setDeleteTarget(null);
         }}
         title="Remove Workspace Member?"
-        description={`Are you sure you want to permanently remove ${deleteTarget?.name} (${deleteTarget?.email}) from ${tenant.name}? Their active JWT sessions will be invalidated immediately.`}
+        description={`Are you sure you want to remove ${deleteTarget?.name} (${deleteTarget?.email}) from ${tenant.name}? Their active JWT sessions will be invalidated immediately.`}
         confirmLabel="Remove Member"
         loading={mutating}
         onConfirm={confirmDeleteMember}
