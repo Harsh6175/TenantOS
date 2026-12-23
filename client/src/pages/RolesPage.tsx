@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Lock, Pencil, Plus, RotateCcw, Save, ShieldCheck, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Lock, Pencil, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { useRBAC } from '@/context/RBACContext';
 import { useTenant } from '@/context/TenantContext';
 import { PERMISSION_CATALOG } from '@/lib/permissions';
-import { Permission, PermissionDefinition } from '@/types/saas';
+import { Permission, PermissionDefinition, Role } from '@/types/saas';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
+import { RoleCard } from '@/components/shared/RoleCard';
 import { StatusAlert, StatusBanner } from '@/components/shared/StatusAlert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -28,6 +29,7 @@ export function RolesPage() {
 
   const [selectedRoleId, setSelectedRoleId] = useState<string>('');
   const [draftPermissions, setDraftPermissions] = useState<Permission[]>([]);
+  const matrixRef = useRef<HTMLDivElement>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState('');
@@ -62,16 +64,17 @@ export function RolesPage() {
     }
   }, [activeRole?.id, activeRole?.permissions]);
 
+  const hasUnsavedChanges = useMemo(() => {
+    if (!activeRole) return false;
+    const savedSet = new Set(activeRole.permissions);
+    if (savedSet.size !== draftPermissions.length) return true;
+    return draftPermissions.some((p) => !savedSet.has(p));
+  }, [activeRole?.permissions, draftPermissions]);
+
   if (!snapshot || !activeRole) return null;
 
   const isLockedAdmin = activeRole.isSystem && activeRole.name === 'Admin';
   const canEditMatrix = can('roles:update') && !isLockedAdmin;
-
-  const hasUnsavedChanges = useMemo(() => {
-    const savedSet = new Set(activeRole.permissions);
-    if (savedSet.size !== draftPermissions.length) return true;
-    return draftPermissions.some((p) => !savedSet.has(p));
-  }, [activeRole.permissions, draftPermissions]);
 
   const handleToggleDraft = (perm: Permission, enabled: boolean) => {
     if (!canEditMatrix) return;
@@ -122,10 +125,16 @@ export function RolesPage() {
     }
   };
 
-  const openEditModal = () => {
-    setEditName(activeRole.name);
-    setEditDesc(activeRole.description);
+  const openEditModal = (role: Role = activeRole) => {
+    setSelectedRoleId(role.id);
+    setEditName(role.name);
+    setEditDesc(role.description);
     setEditOpen(true);
+  };
+
+  const handleManagePermissions = (role: Role) => {
+    setSelectedRoleId(role.id);
+    matrixRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const handleEditRoleSubmit = async (e: React.FormEvent) => {
@@ -255,47 +264,24 @@ export function RolesPage() {
       <StatusAlert status={feedback} onDismiss={() => setFeedback(null)} />
 
       <div className="grid gap-6 lg:grid-cols-12">
-        {/* Role List */}
-        <div className="space-y-2.5 lg:col-span-4">
-          {roles.map((r) => {
-            const count = members.filter((m) => m.roleId === r.id).length;
-            const selected = activeRole.id === r.id;
-            return (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => setSelectedRoleId(r.id)}
-                className={`w-full rounded-brand border p-4 text-left transition-all ${
-                  selected
-                    ? 'border-brand-accent bg-brand-tint/70 shadow-sm'
-                    : 'border-border bg-card hover:bg-muted/40'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="h-4 w-4 text-brand-accent" />
-                    <span className="text-sm font-semibold">{r.name}</span>
-                  </div>
-                  <Badge variant={r.isSystem ? 'secondary' : 'brand'} className="text-[10px]">
-                    {r.isSystem ? 'System' : 'Custom'}
-                  </Badge>
-                </div>
-                <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground">
-                  {r.description}
-                </p>
-                <div className="mt-3 flex items-center justify-between font-mono text-[11px] text-muted-foreground">
-                  <span>{r.permissions.length} permissions</span>
-                  <span>
-                    {count} member{count === 1 ? '' : 's'}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
+        {/* Role Cards */}
+        <div className="grid gap-3 md:grid-cols-2 lg:col-span-4 lg:grid-cols-1">
+          {roles.map((r) => (
+            <RoleCard
+              key={r.id}
+              role={r}
+              memberCount={members.filter((m) => m.roleId === r.id).length}
+              selected={activeRole.id === r.id}
+              canEdit={can('roles:update')}
+              onSelect={setSelectedRoleId}
+              onEditRole={openEditModal}
+              onManagePermissions={handleManagePermissions}
+            />
+          ))}
         </div>
 
         {/* Permission Matrix */}
-        <Card className="lg:col-span-8">
+        <Card ref={matrixRef} className="lg:col-span-8">
           <CardHeader className="border-b border-border pb-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -318,7 +304,7 @@ export function RolesPage() {
 
               <div className="flex flex-wrap items-center gap-2">
                 {can('roles:update') && !isLockedAdmin && (
-                  <Button variant="outline" size="sm" onClick={openEditModal}>
+                  <Button variant="outline" size="sm" onClick={() => openEditModal(activeRole)}>
                     <Pencil className="h-3.5 w-3.5" />
                     Edit Role
                   </Button>
