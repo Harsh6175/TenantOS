@@ -21,7 +21,17 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
+
+type AccessLevel = 'custom' | 'viewer' | 'manager' | 'admin';
 
 export function RolesPage() {
   const { snapshot } = useTenant();
@@ -34,7 +44,9 @@ export function RolesPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
+  const [newAccessLevel, setNewAccessLevel] = useState<AccessLevel>('custom');
   const [newPerms, setNewPerms] = useState<Permission[]>(['dashboard:view']);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState('');
@@ -57,6 +69,31 @@ export function RolesPage() {
   const roles = snapshot?.roles || [];
   const members = snapshot?.members || [];
   const activeRole = roles.find((r) => r.id === selectedRoleId) || roles[0];
+
+  const presetPermissions = (level: AccessLevel): Permission[] => {
+    if (level === 'custom') return ['dashboard:view'];
+    const baseline = roles.find((r) => r.isSystem && r.name.toLowerCase() === level);
+    return baseline ? [...baseline.permissions] : ['dashboard:view'];
+  };
+
+  const resetCreateForm = () => {
+    setNewName('');
+    setNewDesc('');
+    setNewAccessLevel('custom');
+    setNewPerms(['dashboard:view']);
+    setCreateError(null);
+  };
+
+  const closeCreateModal = () => {
+    setCreateOpen(false);
+    resetCreateForm();
+  };
+
+  const handleAccessLevelChange = (level: AccessLevel) => {
+    setNewAccessLevel(level);
+    setNewPerms(presetPermissions(level));
+    setCreateError(null);
+  };
 
   useEffect(() => {
     if (activeRole) {
@@ -105,21 +142,27 @@ export function RolesPage() {
 
   const handleCreateRole = async (e: React.FormEvent) => {
     e.preventDefault();
+    setCreateError(null);
+
+    const trimmedName = newName.trim();
+    if (!trimmedName) {
+      setCreateError('Role name is required.');
+      return;
+    }
+    if (roles.some((r) => r.name.toLowerCase() === trimmedName.toLowerCase())) {
+      setCreateError(`Role "${trimmedName}" already exists in this tenant.`);
+      return;
+    }
+
     setSaving(true);
     setFeedback(null);
     try {
-      const created = await createRole(newName, newDesc, newPerms);
+      const created = await createRole(trimmedName, newDesc, newPerms);
       setSelectedRoleId(created.id);
-      setNewName('');
-      setNewDesc('');
-      setNewPerms(['dashboard:view']);
-      setCreateOpen(false);
+      closeCreateModal();
       setFeedback({ type: 'ok', text: `Created custom role "${created.name}".` });
     } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Failed to create role',
-      });
+      setCreateError(err instanceof Error ? err.message : 'Failed to create role');
     } finally {
       setSaving(false);
     }
@@ -187,39 +230,69 @@ export function RolesPage() {
         </div>
 
         {can('roles:create') && (
-          <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+          <Dialog
+            open={createOpen}
+            onOpenChange={(open) => {
+              setCreateOpen(open);
+              if (!open) resetCreateForm();
+            }}
+          >
             <DialogTrigger asChild>
               <Button size="sm">
                 <Plus className="h-4 w-4" />
-                New Custom Role
+                Create Role
               </Button>
             </DialogTrigger>
             <DialogContent className="max-h-[85vh] overflow-y-auto">
               <DialogHeader>
-                <DialogTitle>Create Custom Tenant Role</DialogTitle>
+                <DialogTitle>Create Custom Role</DialogTitle>
                 <DialogDescription>
                   Define a least-privilege role scoped exclusively to {snapshot.tenant.name}.
                 </DialogDescription>
               </DialogHeader>
-              <form onSubmit={handleCreateRole} className="space-y-4">
+              <form onSubmit={handleCreateRole} noValidate className="space-y-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="role-name">Role Name</Label>
                   <Input
                     id="role-name"
                     required
                     value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
+                    onChange={(e) => {
+                      setNewName(e.target.value);
+                      setCreateError(null);
+                    }}
                     placeholder="e.g. Security Analyst, Brand Editor"
                   />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="role-desc">Description</Label>
-                  <Input
+                  <Textarea
                     id="role-desc"
+                    rows={3}
                     value={newDesc}
                     onChange={(e) => setNewDesc(e.target.value)}
-                    placeholder="What responsibilities this role covers"
+                    placeholder="What responsibilities this role covers (optional)"
                   />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="role-access-level">Access Level</Label>
+                  <Select
+                    value={newAccessLevel}
+                    onValueChange={(val) => handleAccessLevelChange(val as AccessLevel)}
+                  >
+                    <SelectTrigger id="role-access-level" aria-label="Access level">
+                      <SelectValue placeholder="Choose a starting access level" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="custom">Custom — Dashboard view only</SelectItem>
+                      <SelectItem value="viewer">Viewer — Read-only baseline</SelectItem>
+                      <SelectItem value="manager">Manager — Operational baseline</SelectItem>
+                      <SelectItem value="admin">Admin — Full access</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[11px] text-muted-foreground">
+                    Pre-fills the permissions below; toggle any switch to fine-tune access.
+                  </p>
                 </div>
                 <div className="space-y-2">
                   <Label>Initial Permissions ({newPerms.length} selected)</Label>
@@ -250,7 +323,23 @@ export function RolesPage() {
                     })}
                   </div>
                 </div>
-                <DialogFooter>
+                {createError && (
+                  <div
+                    role="alert"
+                    className="rounded-brand border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+                  >
+                    {createError}
+                  </div>
+                )}
+                <DialogFooter className="gap-2 sm:gap-0">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={saving}
+                    onClick={closeCreateModal}
+                  >
+                    Cancel
+                  </Button>
                   <Button type="submit" disabled={saving}>
                     {saving ? 'Creating...' : 'Create Role'}
                   </Button>
