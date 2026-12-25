@@ -49,8 +49,10 @@ export function RolesPage() {
   const [createError, setCreateError] = useState<string | null>(null);
 
   const [editOpen, setEditOpen] = useState(false);
+  const [editingRole, setEditingRole] = useState<Role | null>(null);
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
 
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -168,10 +170,18 @@ export function RolesPage() {
     }
   };
 
+  const closeEditModal = () => {
+    setEditOpen(false);
+    setEditingRole(null);
+    setEditError(null);
+  };
+
   const openEditModal = (role: Role = activeRole) => {
     setSelectedRoleId(role.id);
+    setEditingRole(role);
     setEditName(role.name);
     setEditDesc(role.description);
+    setEditError(null);
     setEditOpen(true);
   };
 
@@ -182,17 +192,44 @@ export function RolesPage() {
 
   const handleEditRoleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setEditError(null);
+    const target = editingRole || activeRole;
+    if (!target) return;
+
+    const trimmedName = editName.trim();
+    const trimmedDesc = editDesc.trim();
+    if (!trimmedName) {
+      setEditError('Role name is required.');
+      return;
+    }
+    if (!trimmedDesc) {
+      setEditError('Description is required.');
+      return;
+    }
+    if (target.isSystem && trimmedName.toLowerCase() !== target.name.toLowerCase()) {
+      setEditError(`"${target.name}" is a system role; its name cannot be changed.`);
+      return;
+    }
+    if (
+      !target.isSystem &&
+      trimmedName.toLowerCase() !== target.name.toLowerCase() &&
+      roles.some((r) => r.id !== target.id && r.name.toLowerCase() === trimmedName.toLowerCase())
+    ) {
+      setEditError(`Role "${trimmedName}" already exists in this tenant.`);
+      return;
+    }
+
     setSaving(true);
     setFeedback(null);
     try {
-      await updateRoleDetails(activeRole.id, { name: editName, description: editDesc });
-      setEditOpen(false);
-      setFeedback({ type: 'ok', text: `Updated role details for "${editName}".` });
-    } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Failed to update role details',
+      await updateRoleDetails(target.id, {
+        name: trimmedName,
+        description: trimmedDesc,
       });
+      closeEditModal();
+      setFeedback({ type: 'ok', text: `Updated role details for "${trimmedName}".` });
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Failed to update role details');
     } finally {
       setSaving(false);
     }
@@ -487,42 +524,66 @@ export function RolesPage() {
       </div>
 
       {/* Edit Role Details Dialog */}
-      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+      <Dialog
+        open={editOpen}
+        onOpenChange={(open) => {
+          setEditOpen(open);
+          if (!open) {
+            setEditingRole(null);
+            setEditError(null);
+          }
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Edit Role Details</DialogTitle>
             <DialogDescription>
-              {activeRole.isSystem
-                ? 'System role names are locked; you can customize its workspace description.'
+              {editingRole?.isSystem
+                ? 'System role names are locked to preserve baseline RBAC; you can customize its workspace description.'
                 : 'Rename this custom role or update its operational description.'}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleEditRoleSubmit} className="space-y-4">
+          <form onSubmit={handleEditRoleSubmit} noValidate className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="edit-role-name">Role Name</Label>
               <Input
                 id="edit-role-name"
                 required
-                disabled={activeRole.isSystem}
+                disabled={editingRole?.isSystem}
+                aria-invalid={Boolean(editError && !editName.trim())}
                 value={editName}
-                onChange={(e) => setEditName(e.target.value)}
+                onChange={(e) => {
+                  setEditName(e.target.value);
+                  setEditError(null);
+                }}
+                placeholder="e.g. Security Analyst"
               />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="edit-role-desc">Description</Label>
-              <Input
+              <Textarea
                 id="edit-role-desc"
+                rows={3}
+                required
+                aria-invalid={Boolean(editError && !editDesc.trim())}
                 value={editDesc}
-                onChange={(e) => setEditDesc(e.target.value)}
+                onChange={(e) => {
+                  setEditDesc(e.target.value);
+                  setEditError(null);
+                }}
+                placeholder="What responsibilities this role covers"
               />
             </div>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={saving}
-                onClick={() => setEditOpen(false)}
+            {editError && (
+              <div
+                role="alert"
+                className="rounded-brand border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
               >
+                {editError}
+              </div>
+            )}
+            <DialogFooter className="gap-2 sm:gap-0">
+              <Button type="button" variant="outline" disabled={saving} onClick={closeEditModal}>
                 Cancel
               </Button>
               <Button type="submit" disabled={saving}>

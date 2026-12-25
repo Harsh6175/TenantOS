@@ -868,9 +868,15 @@ export const saasService = {
     if (!target) throw new Error('Role not found in this tenant');
 
     const trimmedName = updates.name.trim();
+    const trimmedDesc = updates.description.trim();
     if (!trimmedName) throw new Error('Role name cannot be empty');
+    if (!trimmedDesc) throw new Error('Role description cannot be empty');
 
-    if (!target.isSystem && trimmedName.toLowerCase() !== target.name.toLowerCase()) {
+    if (target.isSystem) {
+      if (trimmedName.toLowerCase() !== target.name.toLowerCase()) {
+        throw new Error(`System role "${target.name}" name cannot be changed`);
+      }
+    } else if (trimmedName.toLowerCase() !== target.name.toLowerCase()) {
       const duplicate = store.roles.some(
         (r) =>
           r.tenantId === session.claims.tenantId &&
@@ -881,7 +887,7 @@ export const saasService = {
       target.name = trimmedName;
     }
 
-    target.description = updates.description.trim() || target.description;
+    target.description = trimmedDesc;
     saveMockStore(store);
 
     appendAudit(
