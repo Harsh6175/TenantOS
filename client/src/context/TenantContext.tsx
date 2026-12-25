@@ -11,6 +11,8 @@ interface TenantContextValue {
   refreshSnapshot: () => Promise<void>;
   updateBranding: (branding: TenantBranding) => Promise<void>;
   changePlan: (plan: PlanTier) => Promise<void>;
+  payInvoice: (invoiceId: string) => Promise<void>;
+  simulateTraffic: (requestsCount?: number) => Promise<void>;
 }
 
 const TenantContext = createContext<TenantContextValue | undefined>(undefined);
@@ -21,7 +23,7 @@ const RADIUS_MAP: Record<RadiusPreset, string> = {
   round: '0.875rem',
 };
 
-function applyBrandingToRoot(branding?: TenantBranding) {
+export function applyBrandingToRoot(branding?: TenantBranding) {
   const root = document.documentElement;
   if (!branding) {
     root.style.setProperty('--brand-primary', '#0F172A');
@@ -30,6 +32,10 @@ function applyBrandingToRoot(branding?: TenantBranding) {
     root.style.setProperty('--brand-accent-fg', '#FFFFFF');
     root.style.setProperty('--brand-tint', 'rgba(2, 132, 199, 0.08)');
     root.style.setProperty('--brand-radius', '0.5rem');
+    root.style.setProperty('--background', '210 20% 98%');
+    root.style.setProperty('--card', '0 0% 100%');
+    root.style.setProperty('--muted', '210 25% 95%');
+    root.style.setProperty('--border', '214 24% 89%');
     return;
   }
 
@@ -39,6 +45,18 @@ function applyBrandingToRoot(branding?: TenantBranding) {
   root.style.setProperty('--brand-accent-fg', getContrastForeground(branding.accentColor));
   root.style.setProperty('--brand-tint', hexToTint(branding.accentColor, 0.09));
   root.style.setProperty('--brand-radius', RADIUS_MAP[branding.radius] || '0.5rem');
+
+  if (branding.surfaceTheme === 'slate') {
+    root.style.setProperty('--background', '215 28% 94%');
+    root.style.setProperty('--card', '210 33% 98%');
+    root.style.setProperty('--muted', '214 24% 89%');
+    root.style.setProperty('--border', '214 22% 82%');
+  } else {
+    root.style.setProperty('--background', '210 20% 98%');
+    root.style.setProperty('--card', '0 0% 100%');
+    root.style.setProperty('--muted', '210 25% 95%');
+    root.style.setProperty('--border', '214 24% 89%');
+  }
 }
 
 export function TenantProvider({ children }: { children: React.ReactNode }) {
@@ -90,6 +108,24 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     [session, refreshSnapshot]
   );
 
+  const payInvoice = useCallback(
+    async (invoiceId: string) => {
+      if (!session) return;
+      await saasService.payInvoice(session, invoiceId);
+      await refreshSnapshot();
+    },
+    [session, refreshSnapshot]
+  );
+
+  const simulateTraffic = useCallback(
+    async (requestsCount = 1250) => {
+      if (!session) return;
+      await saasService.simulateTraffic(session, requestsCount);
+      await refreshSnapshot();
+    },
+    [session, refreshSnapshot]
+  );
+
   return (
     <TenantContext.Provider
       value={{
@@ -99,6 +135,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         refreshSnapshot,
         updateBranding,
         changePlan,
+        payInvoice,
+        simulateTraffic,
       }}
     >
       {children}

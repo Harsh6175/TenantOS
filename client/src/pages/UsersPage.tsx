@@ -74,6 +74,7 @@ export function UsersPage() {
   const [editingMember, setEditingMember] = useState<TenantMember | null>(null);
   const [editName, setEditName] = useState('');
   const [editEmail, setEditEmail] = useState('');
+  const [editTitle, setEditTitle] = useState('');
   const [editRoleId, setEditRoleId] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
 
@@ -111,6 +112,7 @@ export function UsersPage() {
     setEditingMember(m);
     setEditName(m.name);
     setEditEmail(m.email);
+    setEditTitle(m.title);
     setEditRoleId(m.roleId);
     setEditError(null);
   };
@@ -156,6 +158,7 @@ export function UsersPage() {
         name: trimmedName,
         email: trimmedEmail,
         roleId: editRoleId,
+        title: editTitle.trim() || undefined,
       });
       await refreshSnapshot();
       closeEditModal();
@@ -199,7 +202,7 @@ export function UsersPage() {
       setInviteName('');
       setInviteEmail('');
       setInviteRoleId('');
-      setInviteOpen(false);
+      setGeneratedToken(res.rawToken);
       await refreshSnapshot();
       setFeedback({
         type: 'ok',
@@ -327,7 +330,7 @@ export function UsersPage() {
 
   const copyInviteLink = () => {
     if (!generatedToken) return;
-    const url = `https://${tenant.branding.customDomain}/accept-invite?token=${generatedToken}`;
+    const url = `${window.location.origin}/accept-invite?token=${generatedToken}`;
     void navigator.clipboard.writeText(url);
     setCopiedToken(true);
     setTimeout(() => setCopiedToken(false), 1800);
@@ -446,7 +449,7 @@ export function UsersPage() {
                     <Input
                       readOnly
                       className="font-mono text-xs"
-                      value={`https://${tenant.branding.customDomain}/accept-invite?token=${generatedToken}`}
+                      value={`${window.location.origin}/accept-invite?token=${generatedToken}`}
                     />
                     <Button type="button" variant="outline" size="icon" onClick={copyInviteLink}>
                       {copiedToken ? (
@@ -456,9 +459,17 @@ export function UsersPage() {
                       )}
                     </Button>
                   </div>
-                  <DialogFooter>
+                  <DialogFooter className="gap-2 sm:gap-0">
+                    <Button variant="outline" asChild>
+                      <a
+                        href={`/accept-invite?token=${encodeURIComponent(generatedToken)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Open Invite Page
+                      </a>
+                    </Button>
                     <Button
-                      variant="outline"
                       onClick={() => {
                         setGeneratedToken(null);
                         setInviteOpen(false);
@@ -813,6 +824,16 @@ export function UsersPage() {
                 required
                 value={editEmail}
                 onChange={(e) => setEditEmail(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-member-title">Job Title</Label>
+              <Input
+                id="edit-member-title"
+                type="text"
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                placeholder="e.g. Platform Engineer"
               />
             </div>
             <div className="space-y-1.5">

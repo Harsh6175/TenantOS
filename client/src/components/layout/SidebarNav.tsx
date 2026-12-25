@@ -7,6 +7,7 @@ import {
   Lock,
   Palette,
   ShieldCheck,
+  UserCog,
   Users,
 } from 'lucide-react';
 import { useRBAC } from '@/context/RBACContext';
@@ -118,7 +119,22 @@ export function SidebarNav({ onNavigate }: SidebarNavProps) {
       </div>
 
       {/* Tenant Isolation Footer Pill */}
-      <div className="border-t border-border p-3">
+      <div className="space-y-2 border-t border-border p-3">
+        <NavLink
+          to="/app/account"
+          onClick={onNavigate}
+          className={({ isActive }) =>
+            cn(
+              'flex items-center gap-2.5 rounded-brand px-3 py-2 text-xs font-medium transition-colors',
+              isActive
+                ? 'bg-brand-tint text-brand-accent'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+            )
+          }
+        >
+          <UserCog className="h-4 w-4 shrink-0" />
+          <span>Account & Sessions</span>
+        </NavLink>
         <div className="rounded-brand border border-border bg-muted/40 p-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-medium text-muted-foreground">Tenant ID</span>

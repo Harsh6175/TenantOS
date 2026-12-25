@@ -15,7 +15,7 @@ interface RBACContextValue {
   canAny: (anyOf: Permission[]) => boolean;
   createRole: (name: string, description: string, permissions: Permission[]) => Promise<Role>;
   updateRolePermissions: (roleId: string, permissions: Permission[]) => Promise<void>;
-  updateRoleDetails: (roleId: string, updates: { name: string; description: string }) => Promise<void>;
+  updateRoleDetails: (roleId: string, updates: { name: string; description: string }) => Promise<Role>;
   deleteRole: (roleId: string) => Promise<void>;
 }
 
@@ -81,8 +81,9 @@ export function RBACProvider({ children }: { children: React.ReactNode }) {
   const updateRoleDetails = useCallback(
     async (roleId: string, updates: { name: string; description: string }) => {
       if (!session) throw new Error('Not authenticated');
-      await saasService.updateRoleDetails(session, roleId, updates);
+      const updated = await saasService.updateRoleDetails(session, roleId, updates);
       await refreshSnapshot();
+      return updated;
     },
     [session, refreshSnapshot]
   );

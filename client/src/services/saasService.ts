@@ -1,3 +1,4 @@
+import { ALL_PERMISSIONS } from '@/lib/permissions';
 import { apiRequest, isLiveBackendEnabled } from '@/lib/apiClient';
 import {
   createInitialMockStore,
@@ -6,18 +7,26 @@ import {
   saveMockStore,
 } from '@/services/mockDatabase';
 import {
+  AcceptInviteInput,
+  AccountProfileUpdate,
   ApiKeyRecord,
+  ApiKeyVerifyResult,
   AuditLogEntry,
   AuthSession,
   Invitation,
+  InviteVerification,
+  InvoiceRecord,
   JwtClaims,
   Permission,
   PlanTier,
+  PortalBrandingInfo,
   Role,
+  Tenant,
   TenantBranding,
   TenantMember,
   TenantSnapshot,
   WorkspaceMembershipSummary,
+  WorkspaceSignupInput,
 } from '@/types/saas';
 
 function base64UrlEncode(obj: object): string {
@@ -373,6 +382,7 @@ export const saasService = {
 
     store.invitations.unshift(invitation);
     store.members.unshift(pendingMember);
+    store.inviteTokenMap = { ...(store.inviteTokenMap || {}), [rawToken]: invitation.id };
     saveMockStore(store);
 
     appendAudit(
@@ -573,7 +583,7 @@ export const saasService = {
   async updateMemberProfile(
     session: AuthSession,
     memberId: string,
-    updates: { name: string; email: string; roleId: string }
+    updates: { name: string; email: string; roleId: string; title?: string }
   ): Promise<TenantMember> {
     if (isLiveBackendEnabled()) {
       return apiRequest<TenantMember>(`/users/${memberId}`, {
@@ -637,6 +647,9 @@ export const saasService = {
     const previousEmail = member.email;
     member.name = trimmedName;
     member.email = trimmedEmail;
+    if (updates.title !== undefined && updates.title.trim()) {
+      member.title = updates.title.trim();
+    }
     if (member.status === 'pending') {
       store.invitations.forEach((inv) => {
         if (
@@ -986,6 +999,7 @@ export const saasService = {
     };
 
     store.apiKeys.unshift(record);
+    store.apiKeySecretMap = { ...(store.apiKeySecretMap || {}), [rawKey]: record.id };
     saveMockStore(store);
 
     appendAudit(
@@ -1076,10 +1090,653 @@ export const saasService = {
     );
   },
 
+  async registerWorkspace(input: WorkspaceSignupInput): Promise<AuthSession> {
+    if (isLiveBackendEnabled()) {
+      return apiRequest<AuthSession>('/auth/register-workspace', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
+    }
+
+    const store = loadMockStore();
+    const companyName = input.companyName.trim();
+    const slug = input.slug
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    const adminName = input.adminName.trim();
+    const adminEmail = input.adminEmail.trim().toLowerCase();
+
+    if (!companyName) throw new Error('Company name is required');
+    if (!slug || slug.length < 2) {
+      throw new Error('Workspace slug must be at least 2 characters');
+    }
+    if (store.tenants.some((t) => t.slug.toLowerCase() === slug)) {
+      throw new Error(`Workspace slug "${slug}" is already taken`);
+    }
+    if (!adminName) throw new Error('Admin full name is required');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
+      throw new Error('Please enter a valid work email address');
+    }
+    if (input.password.length < 8) {
+      throw new Error('Password must be at least 8 characters');
+    }
+
+    let user = store.users.find((u) => u.email.toLowerCase() === adminEmail);
+    if (user) {
+      if (user.password !== input.password) {
+        throw new Error('An account with this email already exists. Enter its password or sign in.');
+      }
+    } else {
+      user = {
+        id: `usr_${Date.now()}`,
+        name: adminName,
+        email: adminEmail,
+        password: input.password,
+        title: 'Workspace Owner',
+        mfaEnabled: false,
+      };
+      store.users.push(user);
+    }
+
+    const planSpecs: Record<PlanTier, { seats: number; quota: number; spend: number }> = {
+      starter: { seats: 10, quota: 50000, spend: 99 },
+      growth: { seats: 25, quota: 100000, spend: 390 },
+      enterprise: { seats: 50, quota: 250000, spend: 1290 },
+    };
+    const spec = planSpecs[input.plan] || planSpecs.growth;
+    const tenantId = `ten_${slug.replace(/-/g, '_')}_${Date.now().toString(36).slice(-3)}`;
+    const logoText =
+      companyName
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((w) => w[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase() || 'TO';
+
+    const tenant: Tenant = {
+      id: tenantId,
+      name: companyName,
+      slug,
+      plan: input.plan,
+      status: 'active',
+      seatsLimit: spec.seats,
+      apiQuotaMonthly: spec.quota,
+      apiCallsUsed: 1240,
+      monthlySpendUsd: spec.spend,
+      activeDeployments: 2,
+      p95LatencyMs: 38,
+      uptimePct: 99.99,
+      region: input.region || 'us-east-1',
+      branding: {
+        companyName,
+        tagline: 'Isolated Multi-Tenant Workspace',
+        customDomain: `portal.${slug}.example`,
+        supportEmail: `support@${slug}.example`,
+        logoText,
+        logoUrl: '',
+        primaryColor: input.primaryColor || '#0F172A',
+        accentColor: input.accentColor || '#0284C7',
+        surfaceTheme: 'light',
+        radius: 'soft',
+      },
+      usageSeries: [
+        { day: 'Mon', requests: 1800, errors: 2 },
+        { day: 'Tue', requests: 2150, errors: 1 },
+        { day: 'Wed', requests: 2400, errors: 3 },
+        { day: 'Thu', requests: 2280, errors: 1 },
+        { day: 'Fri', requests: 2610, errors: 2 },
+        { day: 'Sat', requests: 1420, errors: 0 },
+        { day: 'Sun', requests: 1390, errors: 1 },
+      ],
+    };
+    store.tenants.push(tenant);
+
+    const adminRoleId = `rol_${slug}_admin_${Date.now().toString(36).slice(-3)}`;
+    const managerRoleId = `rol_${slug}_manager_${Date.now().toString(36).slice(-3)}`;
+    const viewerRoleId = `rol_${slug}_viewer_${Date.now().toString(36).slice(-3)}`;
+
+    store.roles.push(
+      {
+        id: adminRoleId,
+        tenantId,
+        name: 'Admin',
+        description:
+          'Full tenant control including RBAC, white-labeling, billing, and isolation audits.',
+        isSystem: true,
+        permissions: [...ALL_PERMISSIONS],
+      },
+      {
+        id: managerRoleId,
+        tenantId,
+        name: 'Manager',
+        description:
+          'Manage team members, invitations, branding, and API keys without billing or role deletion.',
+        isSystem: true,
+        permissions: [
+          'dashboard:view',
+          'dashboard:export',
+          'users:read',
+          'users:invite',
+          'users:update_role',
+          'users:suspend',
+          'roles:read',
+          'branding:read',
+          'branding:write',
+          'billing:read',
+          'api_keys:read',
+          'api_keys:create',
+          'audit:read',
+        ],
+      },
+      {
+        id: viewerRoleId,
+        tenantId,
+        name: 'Viewer',
+        description: 'Read-only access to dashboards, member directory, and billing usage summaries.',
+        isSystem: true,
+        permissions: ['dashboard:view', 'users:read', 'roles:read', 'branding:read', 'billing:read'],
+      }
+    );
+
+    const nowIso = new Date().toISOString();
+    store.members.push({
+      id: `mem_${Date.now()}`,
+      tenantId,
+      userId: user.id,
+      name: adminName,
+      email: adminEmail,
+      title: 'Workspace Owner',
+      roleId: adminRoleId,
+      status: 'active',
+      tokenVersion: 1,
+      lastActiveAt: nowIso,
+      joinedAt: nowIso,
+    });
+
+    store.invoices.unshift({
+      id: `INV-${slug.toUpperCase().slice(0, 4)}-${new Date().getFullYear()}`,
+      tenantId,
+      period: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
+      amountUsd: spec.spend,
+      status: 'paid',
+      issuedAt: nowIso,
+    });
+
+    saveMockStore(store);
+    appendAudit(
+      tenantId,
+      adminEmail,
+      'Admin',
+      'tenant:provision',
+      `Tenant(${slug})`,
+      'allowed',
+      `Provisioned isolated workspace on ${input.plan.toUpperCase()} plan`
+    );
+
+    return createSessionForUser(user.id, tenantId);
+  },
+
+  async getPortalBranding(slug: string): Promise<PortalBrandingInfo> {
+    if (isLiveBackendEnabled()) {
+      return apiRequest<PortalBrandingInfo>(`/auth/portal/${encodeURIComponent(slug)}`);
+    }
+
+    const store = loadMockStore();
+    const tenant = store.tenants.find(
+      (t) => t.slug.toLowerCase() === slug.trim().toLowerCase()
+    );
+    if (!tenant) throw new Error(`Workspace "${slug}" not found`);
+    return {
+      tenantId: tenant.id,
+      tenantName: tenant.name,
+      slug: tenant.slug,
+      plan: tenant.plan,
+      branding: tenant.branding,
+    };
+  },
+
+  async listPublicTenants(): Promise<Array<{ id: string; name: string; slug: string }>> {
+    if (isLiveBackendEnabled()) {
+      const res = await apiRequest<{ tenants: Array<{ id: string; name: string; slug: string }> }>(
+        '/auth/workspaces'
+      );
+      return res.tenants;
+    }
+
+    const store = loadMockStore();
+    return store.tenants.map((t) => ({ id: t.id, name: t.name, slug: t.slug }));
+  },
+
+  async verifyInvitationToken(token: string): Promise<InviteVerification> {
+    if (isLiveBackendEnabled()) {
+      return apiRequest<InviteVerification>(
+        `/auth/invitations/verify?token=${encodeURIComponent(token)}`
+      );
+    }
+
+    const store = loadMockStore();
+    const invId = store.inviteTokenMap?.[token.trim()];
+    const inv = store.invitations.find((i) => i.id === invId);
+    if (!inv) throw new Error('Invitation token is invalid or does not exist');
+    if (inv.status !== 'pending') {
+      throw new Error(`This invitation has already been ${inv.status}`);
+    }
+    if (new Date(inv.expiresAt).getTime() < Date.now()) {
+      throw new Error('This invitation token has expired');
+    }
+
+    const tenant = store.tenants.find((t) => t.id === inv.tenantId);
+    const role = store.roles.find((r) => r.id === inv.roleId && r.tenantId === inv.tenantId);
+    if (!tenant || !role) throw new Error('Target workspace or role no longer exists');
+
+    return {
+      invitationId: inv.id,
+      email: inv.email,
+      roleName: role.name,
+      invitedByEmail: inv.invitedByEmail,
+      expiresAt: inv.expiresAt,
+      existingUser: store.users.some((u) => u.email.toLowerCase() === inv.email.toLowerCase()),
+      tenant: {
+        tenantId: tenant.id,
+        tenantName: tenant.name,
+        slug: tenant.slug,
+        plan: tenant.plan,
+        branding: tenant.branding,
+      },
+    };
+  },
+
+  async acceptInvitationToken(input: AcceptInviteInput): Promise<AuthSession> {
+    if (isLiveBackendEnabled()) {
+      return apiRequest<AuthSession>('/auth/invitations/accept', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
+    }
+
+    const store = loadMockStore();
+    const invId = store.inviteTokenMap?.[input.token.trim()];
+    const inv = store.invitations.find((i) => i.id === invId);
+    if (!inv || inv.status !== 'pending') {
+      throw new Error('Pending invitation not found or already used');
+    }
+
+    const tenant = store.tenants.find((t) => t.id === inv.tenantId)!;
+    const role = store.roles.find((r) => r.id === inv.roleId && r.tenantId === inv.tenantId)!;
+
+    let user = store.users.find((u) => u.email.toLowerCase() === inv.email.toLowerCase());
+    if (user) {
+      if (user.password !== input.password) {
+        throw new Error('Incorrect password for existing account');
+      }
+    } else {
+      if (!input.name.trim()) throw new Error('Full name is required');
+      if (input.password.length < 8) throw new Error('Password must be at least 8 characters');
+      user = {
+        id: `usr_${Date.now()}`,
+        name: input.name.trim(),
+        email: inv.email.toLowerCase(),
+        password: input.password,
+        title: input.title?.trim() || 'Workspace Member',
+        mfaEnabled: false,
+      };
+      store.users.push(user);
+    }
+
+    const nowIso = new Date().toISOString();
+    const pendingMember = store.members.find(
+      (m) => m.tenantId === tenant.id && m.email.toLowerCase() === inv.email.toLowerCase()
+    );
+    if (pendingMember) {
+      pendingMember.userId = user.id;
+      pendingMember.name = input.name.trim() || pendingMember.name || user.name;
+      pendingMember.title = input.title?.trim() || pendingMember.title;
+      pendingMember.status = 'active';
+      pendingMember.lastActiveAt = nowIso;
+    } else {
+      store.members.unshift({
+        id: `mem_${Date.now()}`,
+        tenantId: tenant.id,
+        userId: user.id,
+        name: input.name.trim() || user.name,
+        email: inv.email.toLowerCase(),
+        title: input.title?.trim() || 'Workspace Member',
+        roleId: inv.roleId,
+        status: 'active',
+        tokenVersion: 1,
+        lastActiveAt: nowIso,
+        joinedAt: nowIso,
+      });
+    }
+
+    inv.status = 'accepted';
+    saveMockStore(store);
+
+    appendAudit(
+      tenant.id,
+      user.email,
+      role.name,
+      'users:accept_invite',
+      user.email,
+      'allowed',
+      `Accepted invitation token and activated ${role.name} membership`
+    );
+
+    return createSessionForUser(user.id, tenant.id);
+  },
+
+  async updateAccountProfile(
+    session: AuthSession,
+    updates: AccountProfileUpdate
+  ): Promise<AuthSession> {
+    if (isLiveBackendEnabled()) {
+      return apiRequest<AuthSession>('/account/profile', {
+        method: 'PATCH',
+        token: session.accessToken,
+        tenantId: session.claims.tenantId,
+        body: JSON.stringify(updates),
+      });
+    }
+
+    const store = loadMockStore();
+    const user = store.users.find((u) => u.id === session.user.id);
+    if (!user) throw new Error('User not found');
+
+    const name = updates.name.trim();
+    const title = updates.title.trim() || user.title;
+    if (!name) throw new Error('Display name is required');
+
+    let rotated = false;
+    if (updates.newPassword) {
+      if (updates.currentPassword !== user.password) {
+        throw new Error('Current password is incorrect');
+      }
+      if (updates.newPassword.length < 8) {
+        throw new Error('New password must be at least 8 characters');
+      }
+      user.password = updates.newPassword;
+      rotated = true;
+    }
+
+    user.name = name;
+    user.title = title;
+    user.mfaEnabled = updates.mfaEnabled;
+
+    store.members.forEach((m) => {
+      if (m.userId === user.id) {
+        m.name = name;
+        if (m.tenantId === session.claims.tenantId) m.title = title;
+        if (rotated) m.tokenVersion += 1;
+      }
+    });
+    saveMockStore(store);
+
+    appendAudit(
+      session.claims.tenantId,
+      user.email,
+      session.claims.roleName,
+      rotated ? 'account:password_change' : 'account:profile_update',
+      user.email,
+      'allowed',
+      rotated
+        ? 'Updated profile & password; rotated tokenVersion'
+        : `Updated profile (${name} · MFA ${user.mfaEnabled ? 'enabled' : 'disabled'})`
+    );
+
+    return createSessionForUser(user.id, session.claims.tenantId);
+  },
+
+  async rotateMySessions(session: AuthSession): Promise<AuthSession> {
+    if (isLiveBackendEnabled()) {
+      return apiRequest<AuthSession>('/account/revoke-sessions', {
+        method: 'POST',
+        token: session.accessToken,
+        tenantId: session.claims.tenantId,
+      });
+    }
+
+    const store = loadMockStore();
+    const member = store.members.find(
+      (m) => m.tenantId === session.claims.tenantId && m.userId === session.user.id
+    );
+    if (!member) throw new Error('Active membership not found');
+    member.tokenVersion += 1;
+    saveMockStore(store);
+
+    appendAudit(
+      session.claims.tenantId,
+      session.user.email,
+      session.claims.roleName,
+      'auth:rotate_sessions',
+      session.user.email,
+      'allowed',
+      `Rotated tokenVersion to v${member.tokenVersion}; prior JWTs invalidated`
+    );
+
+    return createSessionForUser(session.user.id, session.claims.tenantId);
+  },
+
+  async simulateTraffic(session: AuthSession, requestsCount = 1250): Promise<Tenant> {
+    if (isLiveBackendEnabled()) {
+      return apiRequest<Tenant>('/tenant/simulate-traffic', {
+        method: 'POST',
+        token: session.accessToken,
+        tenantId: session.claims.tenantId,
+        body: JSON.stringify({ requestsCount }),
+      });
+    }
+
+    const { store, role } = assertTenantPermission(
+      session,
+      'dashboard:view',
+      'telemetry:ingest',
+      `Gateway(${session.claims.tenantSlug})`
+    );
+    const tenant = store.tenants.find((t) => t.id === session.claims.tenantId)!;
+    const delta = Math.max(100, Math.min(25000, requestsCount));
+    const errDelta = Math.max(0, Math.round(delta * 0.0012));
+    tenant.apiCallsUsed = Math.min(tenant.apiQuotaMonthly, tenant.apiCallsUsed + delta);
+    if (tenant.usageSeries.length > 0) {
+      const last = tenant.usageSeries[tenant.usageSeries.length - 1];
+      last.requests += delta;
+      last.errors += errDelta;
+    }
+    saveMockStore(store);
+
+    appendAudit(
+      session.claims.tenantId,
+      session.user.email,
+      role.name,
+      'telemetry:ingest',
+      `Gateway(${tenant.slug})`,
+      'allowed',
+      `Recorded ${delta.toLocaleString()} API requests (${errDelta} errors)`
+    );
+    return tenant;
+  },
+
+  async payInvoice(session: AuthSession, invoiceId: string): Promise<InvoiceRecord> {
+    if (isLiveBackendEnabled()) {
+      return apiRequest<InvoiceRecord>(`/billing/invoices/${invoiceId}/pay`, {
+        method: 'POST',
+        token: session.accessToken,
+        tenantId: session.claims.tenantId,
+      });
+    }
+
+    const { store, role } = assertTenantPermission(
+      session,
+      'billing:manage',
+      'billing:pay_invoice',
+      `Invoice(${invoiceId})`
+    );
+    const invoice = store.invoices.find(
+      (inv) => inv.id === invoiceId && inv.tenantId === session.claims.tenantId
+    );
+    if (!invoice) throw new Error('Invoice not found in this tenant');
+    invoice.status = 'paid';
+    saveMockStore(store);
+
+    appendAudit(
+      session.claims.tenantId,
+      session.user.email,
+      role.name,
+      'billing:pay_invoice',
+      `Invoice(${invoice.id})`,
+      'allowed',
+      `Settled invoice ${invoice.id} ($${invoice.amountUsd})`
+    );
+    return invoice;
+  },
+
+  async verifyApiKey(
+    session: AuthSession,
+    rawKey: string,
+    requiredScope?: Permission
+  ): Promise<ApiKeyVerifyResult> {
+    if (isLiveBackendEnabled()) {
+      return apiRequest<ApiKeyVerifyResult>('/api-keys/verify', {
+        method: 'POST',
+        token: session.accessToken,
+        tenantId: session.claims.tenantId,
+        body: JSON.stringify({ rawKey, requiredScope }),
+      });
+    }
+
+    const { store, role } = assertTenantPermission(
+      session,
+      'api_keys:read',
+      'api_keys:verify',
+      'ApiKey'
+    );
+    const trimmed = rawKey.trim();
+    const keyId = store.apiKeySecretMap?.[trimmed];
+    const key = store.apiKeys.find(
+      (k) => k.id === keyId && k.tenantId === session.claims.tenantId
+    );
+
+    if (!key) {
+      const foreign = store.apiKeys.find((k) => k.id === keyId);
+      const reason = foreign
+        ? `HTTP 403 Forbidden — API key belongs to foreign tenant "${foreign.tenantId}", rejected by tenantId partition.`
+        : 'HTTP 401 Unauthorized — SHA-256 digest did not match any key in this tenant.';
+      appendAudit(
+        session.claims.tenantId,
+        session.user.email,
+        role.name,
+        'api_keys:verify',
+        'ApiKey(unknown)',
+        'denied',
+        reason
+      );
+      return { valid: false, status: foreign ? 403 : 401, reason };
+    }
+
+    if (key.revokedAt) {
+      const reason = `HTTP 401 Unauthorized — Key "${key.prefix}" was revoked.`;
+      appendAudit(
+        session.claims.tenantId,
+        session.user.email,
+        role.name,
+        'api_keys:verify',
+        `ApiKey(${key.prefix})`,
+        'denied',
+        reason
+      );
+      return { valid: false, status: 401, reason, keyName: key.name, prefix: key.prefix };
+    }
+
+    if (requiredScope && !key.scopes.includes(requiredScope)) {
+      const reason = `HTTP 403 Forbidden — Key "${key.prefix}" lacks required scope "${requiredScope}".`;
+      appendAudit(
+        session.claims.tenantId,
+        session.user.email,
+        role.name,
+        'api_keys:verify',
+        `ApiKey(${key.prefix})`,
+        'denied',
+        reason
+      );
+      return {
+        valid: false,
+        status: 403,
+        reason,
+        keyName: key.name,
+        prefix: key.prefix,
+        scopes: key.scopes,
+      };
+    }
+
+    key.lastUsedAt = new Date().toISOString();
+    const tenant = store.tenants.find((t) => t.id === session.claims.tenantId);
+    if (tenant) {
+      tenant.apiCallsUsed = Math.min(tenant.apiQuotaMonthly, tenant.apiCallsUsed + 1);
+    }
+    saveMockStore(store);
+
+    const reason = `HTTP 200 OK — Verified SHA-256 digest for "${key.name}" (${key.prefix}) with scope "${requiredScope || 'any'}".`;
+    appendAudit(
+      session.claims.tenantId,
+      session.user.email,
+      role.name,
+      'api_keys:verify',
+      `ApiKey(${key.prefix})`,
+      'allowed',
+      reason
+    );
+    return {
+      valid: true,
+      status: 200,
+      reason,
+      keyName: key.name,
+      prefix: key.prefix,
+      scopes: key.scopes,
+      apiCallsUsed: tenant?.apiCallsUsed,
+    };
+  },
+
+  async exportAuditLogs(
+    session: AuthSession
+  ): Promise<{ tenantId: string; exportedAt: string; logs: AuditLogEntry[] }> {
+    if (isLiveBackendEnabled()) {
+      return apiRequest<{ tenantId: string; exportedAt: string; logs: AuditLogEntry[] }>(
+        '/security/audit-logs/export',
+        {
+          token: session.accessToken,
+          tenantId: session.claims.tenantId,
+        }
+      );
+    }
+
+    const { store } = assertTenantPermission(
+      session,
+      'audit:read',
+      'audit:export',
+      `Tenant(${session.claims.tenantSlug})`
+    );
+    return {
+      tenantId: session.claims.tenantId,
+      exportedAt: new Date().toISOString(),
+      logs: store.auditLogs.filter((l) => l.tenantId === session.claims.tenantId),
+    };
+  },
+
   async simulateIsolationProbe(
     session: AuthSession,
     targetTenantId: string
   ): Promise<{ blocked: boolean; reason: string }> {
+    if (isLiveBackendEnabled()) {
+      return apiRequest<{ blocked: boolean; reason: string }>('/security/probe', {
+        method: 'POST',
+        token: session.accessToken,
+        tenantId: session.claims.tenantId,
+        body: JSON.stringify({ targetTenantId }),
+      });
+    }
+
     assertTenantPermission(
       session,
       'security:inspect',
@@ -1107,7 +1764,15 @@ export const saasService = {
     };
   },
 
-  resetDemoData(): void {
+  async resetDemoData(session?: AuthSession | null): Promise<void> {
+    if (isLiveBackendEnabled() && session) {
+      await apiRequest('/security/demo/reset', {
+        method: 'POST',
+        token: session.accessToken,
+        tenantId: session.claims.tenantId,
+      });
+      return;
+    }
     resetMockStore();
     createInitialMockStore();
   },

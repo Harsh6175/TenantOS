@@ -1,3 +1,5 @@
+import mongoose from 'mongoose';
+
 /**
  * Mongoose plugin that enforces mandatory `tenantId` scoping on every query
  * to prevent accidental cross-tenant data leakage (IDOR / BOLA).
@@ -5,7 +7,7 @@
 export function tenantIsolationPlugin(schema) {
   schema.add({
     tenantId: {
-      type: schema.constructor.Types.ObjectId,
+      type: mongoose.Schema.Types.ObjectId,
       ref: 'Tenant',
       required: true,
       index: true,
@@ -33,6 +35,7 @@ export function tenantIsolationPlugin(schema) {
   schema.pre('findOne', enforceTenantFilter);
   schema.pre('countDocuments', enforceTenantFilter);
   schema.pre('findOneAndUpdate', enforceTenantFilter);
+  schema.pre('findOneAndDelete', enforceTenantFilter);
   schema.pre('updateOne', enforceTenantFilter);
   schema.pre('updateMany', enforceTenantFilter);
   schema.pre('deleteOne', enforceTenantFilter);

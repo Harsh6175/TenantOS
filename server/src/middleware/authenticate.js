@@ -1,5 +1,5 @@
-import jwt from 'jsonwebtoken';
-import { Membership } from '../models/Membership.js';
+import { tenantStore } from '../repositories/tenantStore.js';
+import { verifyAccessToken } from '../utils/crypto.js';
 
 /**
  * Verifies the Bearer JWT access token and validates tokenVersion against the
@@ -13,26 +13,25 @@ export async function authenticate(req, res, next) {
     }
 
     const token = header.slice(7).trim();
-    const payload = jwt.verify(token, process.env.JWT_ACCESS_SECRET);
+    const payload = verifyAccessToken(token);
 
-    const membership = await Membership.findOne({
-      userId: payload.sub,
-      tenantId: payload.tenantId,
-      status: 'active',
-    })
-      .setOptions({ bypassTenantIsolation: false })
-      .populate('roleId');
-
-    if (!membership || membership.tokenVersion !== payload.tokenVersion) {
+    const found = tenantStore.findActiveMembershipForAuth(payload.sub, payload.tenantId);
+    if (!found || found.membership.tokenVersion !== payload.tokenVersion) {
       return res.status(401).json({ error: 'Session expired or revoked' });
     }
 
     req.auth = {
-      userId: payload.sub,
-      tenantId: payload.tenantId,
-      roleId: membership.roleId._id,
-      roleName: membership.roleId.name,
-      permissions: membership.roleId.permissions,
+      userId: found.user.id,
+      email: found.user.email,
+      name: found.user.name,
+      title: found.user.title,
+      mfaEnabled: Boolean(found.user.mfaEnabled),
+      tenantId: found.tenant.id,
+      tenantSlug: found.tenant.slug,
+      roleId: found.role.id,
+      roleName: found.role.name,
+      permissions: found.role.permissions,
+      tokenVersion: found.membership.tokenVersion,
     };
 
     return next();

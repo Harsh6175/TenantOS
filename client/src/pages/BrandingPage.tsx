@@ -3,7 +3,7 @@ import { Globe, ImagePlus, Mail, Palette, RotateCcw, Sparkles, Trash2 } from 'lu
 import { useRBAC } from '@/context/RBACContext';
 import { useTenant } from '@/context/TenantContext';
 import { getContrastForeground, hexToTint } from '@/lib/utils';
-import { RadiusPreset, TenantBranding } from '@/types/saas';
+import { RadiusPreset, SurfaceTheme, TenantBranding } from '@/types/saas';
 import { StatusAlert, StatusBanner } from '@/components/shared/StatusAlert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -323,25 +323,48 @@ export function BrandingPage() {
                 </div>
               </div>
 
-              {/* Radius Tokens */}
-              <div className="space-y-2">
-                <Label>Component Corner Radius</Label>
-                <div className="grid grid-cols-3 gap-2">
-                  {(['sharp', 'soft', 'round'] as RadiusPreset[]).map((rad) => (
-                    <button
-                      key={rad}
-                      type="button"
-                      disabled={!canEdit}
-                      onClick={() => setForm({ ...form, radius: rad })}
-                      className={`rounded-brand border px-3 py-2 text-xs font-medium capitalize transition-colors ${
-                        form.radius === rad
-                          ? 'border-brand-accent bg-brand-tint text-brand-accent'
-                          : 'border-border bg-card text-muted-foreground hover:bg-muted'
-                      }`}
-                    >
-                      {rad}
-                    </button>
-                  ))}
+              {/* Radius & Surface Tokens */}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label>Component Corner Radius</Label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(['sharp', 'soft', 'round'] as RadiusPreset[]).map((rad) => (
+                      <button
+                        key={rad}
+                        type="button"
+                        disabled={!canEdit}
+                        onClick={() => setForm({ ...form, radius: rad })}
+                        className={`rounded-brand border px-3 py-2 text-xs font-medium capitalize transition-colors ${
+                          form.radius === rad
+                            ? 'border-brand-accent bg-brand-tint text-brand-accent'
+                            : 'border-border bg-card text-muted-foreground hover:bg-muted'
+                        }`}
+                      >
+                        {rad}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Workspace Surface Theme</Label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(['light', 'slate'] as SurfaceTheme[]).map((theme) => (
+                      <button
+                        key={theme}
+                        type="button"
+                        disabled={!canEdit}
+                        onClick={() => setForm({ ...form, surfaceTheme: theme })}
+                        className={`rounded-brand border px-3 py-2 text-xs font-medium capitalize transition-colors ${
+                          (form.surfaceTheme || 'light') === theme
+                            ? 'border-brand-accent bg-brand-tint text-brand-accent'
+                            : 'border-border bg-card text-muted-foreground hover:bg-muted'
+                        }`}
+                      >
+                        {theme}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -451,8 +474,19 @@ export function BrandingPage() {
                   Injected CSS Custom Properties
                 </p>
                 <pre className="overflow-x-auto font-mono text-[11px] leading-relaxed text-muted-foreground">
-                  {`:root {\n  --brand-primary: ${form.primaryColor};\n  --brand-accent: ${form.accentColor};\n  --brand-radius: ${previewRadius};\n}`}
+                  {`:root {\n  --brand-primary: ${form.primaryColor};\n  --brand-accent: ${form.accentColor};\n  --brand-radius: ${previewRadius};\n  --surface-theme: ${form.surfaceTheme || 'light'};\n}`}
                 </pre>
+                <p className="mt-2.5 border-t border-border pt-2.5 text-[11px] text-muted-foreground">
+                  Branded login portal route:{' '}
+                  <a
+                    href={`/portal/${snapshot.tenant.slug}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono text-brand-accent hover:underline"
+                  >
+                    /portal/{snapshot.tenant.slug}
+                  </a>
+                </p>
               </div>
             </CardContent>
           </Card>

@@ -1,7 +1,9 @@
-import { Building2, Eye, LogOut, Menu, RotateCcw, Shield } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Building2, Eye, ExternalLink, LogOut, Menu, RotateCcw, Shield } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useRBAC } from '@/context/RBACContext';
 import { useTenant } from '@/context/TenantContext';
+import { isLiveBackendEnabled } from '@/lib/apiClient';
 import { saasService } from '@/services/saasService';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -24,18 +26,20 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
 
   if (!session) return null;
 
-  const handleResetDemo = () => {
-    saasService.resetDemoData();
-    void refreshSnapshot();
+  const liveApi = isLiveBackendEnabled();
+
+  const handleResetDemo = async () => {
+    await saasService.resetDemoData(session);
+    await refreshSnapshot();
   };
 
   return (
     <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-border bg-card/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-card/80 lg:px-6">
-      <div className="flex items-center gap-2.5 min-w-0">
+      <div className="flex min-w-0 items-center gap-2.5">
         <Button
           variant="ghost"
           size="icon"
-          className="lg:hidden shrink-0"
+          className="shrink-0 lg:hidden"
           onClick={onOpenMobileMenu}
           aria-label="Open navigation menu"
         >
@@ -43,7 +47,7 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
         </Button>
 
         {/* Multi-Tenant Workspace Switcher */}
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex min-w-0 items-center gap-2">
           <Building2 className="hidden h-4 w-4 shrink-0 text-muted-foreground sm:block" />
           <Select
             value={session.claims.tenantId}
@@ -51,7 +55,7 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
           >
             <SelectTrigger
               aria-label="Switch active tenant workspace"
-              className="h-8 w-[195px] sm:w-[235px] text-xs font-medium"
+              className="h-8 w-[185px] text-xs font-medium sm:w-[230px]"
             >
               <SelectValue placeholder="Select organization" />
             </SelectTrigger>
@@ -75,9 +79,16 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
         {/* JWT Token Version Pill */}
         <Badge
           variant="outline"
-          className="hidden md:inline-flex font-mono text-[11px] text-muted-foreground"
+          className="hidden font-mono text-[11px] text-muted-foreground md:inline-flex"
         >
           JWT v{session.claims.tokenVersion} · {session.claims.tenantSlug}
+        </Badge>
+
+        <Badge
+          variant={liveApi ? 'success' : 'outline'}
+          className="hidden font-mono text-[10px] lg:inline-flex"
+        >
+          {liveApi ? 'Live Express API' : 'Browser Store'}
         </Badge>
       </div>
 
@@ -85,7 +96,7 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
       <div className="flex items-center gap-2">
         {/* Admin-only RBAC Role Previewer */}
         {activeRole?.name === 'Admin' && snapshot && (
-          <div className="hidden xl:flex items-center gap-1.5 rounded-brand border border-border bg-muted/40 px-2 py-1">
+          <div className="hidden items-center gap-1.5 rounded-brand border border-border bg-muted/40 px-2 py-1 xl:flex">
             <Eye className="h-3.5 w-3.5 text-muted-foreground" />
             <span className="text-[11px] text-muted-foreground">RBAC Preview:</span>
             <Select
@@ -111,7 +122,11 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
           </div>
         )}
 
-        <div className="hidden sm:flex items-center gap-2 rounded-brand border border-border px-2.5 py-1">
+        <Link
+          to="/app/account"
+          title="Account & Session Security"
+          className="hidden items-center gap-2 rounded-brand border border-border px-2.5 py-1 transition-colors hover:bg-muted/60 sm:flex"
+        >
           <Shield className="h-3.5 w-3.5 text-brand-accent" />
           <div className="text-left leading-tight">
             <p className="text-xs font-medium text-foreground">{session.user.name}</p>
@@ -121,12 +136,18 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
                 : effectiveRole?.name || session.claims.roleName}
             </p>
           </div>
-        </div>
+        </Link>
+
+        <Button variant="ghost" size="icon" asChild title="View public website">
+          <Link to="/" aria-label="View public website">
+            <ExternalLink className="h-4 w-4 text-muted-foreground" />
+          </Link>
+        </Button>
 
         <Button
           variant="ghost"
           size="icon"
-          onClick={handleResetDemo}
+          onClick={() => void handleResetDemo()}
           title="Reset demo tenant data"
           aria-label="Reset demo tenant data"
         >

@@ -28,6 +28,7 @@ export interface PermissionDefinition {
 }
 
 export type RadiusPreset = 'sharp' | 'soft' | 'round';
+export type SurfaceTheme = 'light' | 'slate';
 export type PlanTier = 'starter' | 'growth' | 'enterprise';
 
 export interface TenantBranding {
@@ -39,6 +40,7 @@ export interface TenantBranding {
   logoUrl?: string;
   primaryColor: string;
   accentColor: string;
+  surfaceTheme?: SurfaceTheme;
   radius: RadiusPreset;
 }
 
@@ -181,4 +183,59 @@ export interface TenantSnapshot {
   apiKeys: ApiKeyRecord[];
   invoices: InvoiceRecord[];
   auditLogs: AuditLogEntry[];
+}
+
+export interface WorkspaceSignupInput {
+  companyName: string;
+  slug: string;
+  plan: PlanTier;
+  region: string;
+  primaryColor: string;
+  accentColor: string;
+  adminName: string;
+  adminEmail: string;
+  password: string;
+}
+
+export interface PortalBrandingInfo {
+  tenantId: string;
+  tenantName: string;
+  slug: string;
+  plan: PlanTier;
+  branding: TenantBranding;
+}
+
+export interface InviteVerification {
+  invitationId: string;
+  email: string;
+  roleName: string;
+  invitedByEmail: string;
+  expiresAt: string;
+  tenant: PortalBrandingInfo;
+  existingUser: boolean;
+}
+
+export interface AcceptInviteInput {
+  token: string;
+  name: string;
+  password: string;
+  title?: string;
+}
+
+export interface AccountProfileUpdate {
+  name: string;
+  title: string;
+  mfaEnabled: boolean;
+  currentPassword?: string;
+  newPassword?: string;
+}
+
+export interface ApiKeyVerifyResult {
+  valid: boolean;
+  status: number;
+  reason: string;
+  keyName?: string;
+  prefix?: string;
+  scopes?: Permission[];
+  apiCallsUsed?: number;
 }

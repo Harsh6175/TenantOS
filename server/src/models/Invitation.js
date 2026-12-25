@@ -5,6 +5,8 @@ const invitationSchema = new mongoose.Schema(
   {
     email: { type: String, required: true, lowercase: true, trim: true },
     roleId: { type: mongoose.Schema.Types.ObjectId, ref: 'Role', required: true },
+    invitedByEmail: { type: String, required: true },
+    tokenPreview: { type: String, required: true },
     tokenHash: { type: String, required: true, select: false },
     invitedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     status: { type: String, enum: ['pending', 'accepted', 'revoked', 'expired'], default: 'pending' },

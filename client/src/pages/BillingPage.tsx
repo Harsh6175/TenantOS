@@ -1,11 +1,29 @@
 import React, { useState } from 'react';
-import { Ban, Check, Copy, CreditCard, Download, KeyRound, Plus, Zap } from 'lucide-react';
+import {
+  Ban,
+  Check,
+  CheckCircle2,
+  Copy,
+  CreditCard,
+  Download,
+  KeyRound,
+  Plus,
+  ShieldAlert,
+  Terminal,
+  Zap,
+} from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useRBAC } from '@/context/RBACContext';
 import { useTenant } from '@/context/TenantContext';
 import { formatCurrency, formatNumber, formatRelativeTime } from '@/lib/utils';
 import { saasService } from '@/services/saasService';
-import { ApiKeyRecord, InvoiceRecord, Permission, PlanTier } from '@/types/saas';
+import {
+  ApiKeyRecord,
+  ApiKeyVerifyResult,
+  InvoiceRecord,
+  Permission,
+  PlanTier,
+} from '@/types/saas';
 import { ApiUsageChart } from '@/components/shared/ApiUsageChart';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { EmptyState } from '@/components/shared/EmptyState';
@@ -24,6 +42,13 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import {
   Table,
@@ -78,7 +103,7 @@ const API_KEY_SCOPES: Permission[] = [
 
 export function BillingPage() {
   const { session } = useAuth();
-  const { snapshot, refreshSnapshot, changePlan } = useTenant();
+  const { snapshot, refreshSnapshot, changePlan, payInvoice } = useTenant();
   const { can } = useRBAC();
 
   const [keyOpen, setKeyOpen] = useState(false);
@@ -86,6 +111,11 @@ export function BillingPage() {
   const [selectedScopes, setSelectedScopes] = useState<Permission[]>(['dashboard:view']);
   const [rawKey, setRawKey] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState(false);
+
+  const [testKeyInput, setTestKeyInput] = useState('');
+  const [testScope, setTestScope] = useState<Permission>('dashboard:view');
+  const [verifyResult, setVerifyResult] = useState<ApiKeyVerifyResult | null>(null);
+  const [verifyingKey, setVerifyingKey] = useState(false);
 
   const [pendingPlan, setPendingPlan] = useState<(typeof PLANS)[number] | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ApiKeyRecord | null>(null);
@@ -126,6 +156,7 @@ export function BillingPage() {
     try {
       const res = await saasService.createApiKey(session, keyName, selectedScopes);
       setRawKey(res.rawKey);
+      setTestKeyInput(res.rawKey);
       setKeyName('');
       await refreshSnapshot();
     } catch (err) {
@@ -157,6 +188,43 @@ export function BillingPage() {
     }
   };
 
+  const handlePayInvoice = async (inv: InvoiceRecord) => {
+    setMutating(true);
+    setFeedback({ type: 'loading', text: `Settling invoice ${inv.id}...` });
+    try {
+      await payInvoice(inv.id);
+      setFeedback({
+        type: 'ok',
+        text: `Invoice ${inv.id} (${formatCurrency(inv.amountUsd)}) marked as paid.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to pay invoice',
+      });
+    } finally {
+      setMutating(false);
+    }
+  };
+
+  const handleVerifyApiKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setVerifyingKey(true);
+    try {
+      const res = await saasService.verifyApiKey(session, testKeyInput, testScope);
+      setVerifyResult(res);
+      await refreshSnapshot();
+    } catch (err) {
+      setVerifyResult({
+        valid: false,
+        status: 401,
+        reason: err instanceof Error ? err.message : 'Verification failed',
+      });
+    } finally {
+      setVerifyingKey(false);
+    }
+  };
+
   const handleDownloadInvoice = (inv: InvoiceRecord) => {
     const receipt = {
       invoiceId: inv.id,
@@ -173,8 +241,10 @@ export function BillingPage() {
     const link = document.createElement('a');
     link.href = url;
     link.download = `${inv.id.toLowerCase()}.json`;
+    document.body.appendChild(link);
     link.click();
-    URL.revokeObjectURL(url);
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
     setFeedback({ type: 'ok', text: `Downloaded invoice ${inv.id}.` });
   };
 
@@ -472,6 +542,72 @@ export function BillingPage() {
               </TableBody>
             </Table>
           )}
+
+          {/* Interactive API Key Verifier */}
+          <div className="border-t border-border bg-muted/20 p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Terminal className="h-4 w-4 text-brand-accent" />
+                <span className="text-xs font-semibold text-foreground">
+                  Test Scoped API Key Verification (SHA-256 Digest Check)
+                </span>
+              </div>
+              {tenant.id === 'ten_acme' && (
+                <button
+                  type="button"
+                  className="font-mono text-[11px] text-brand-accent hover:underline"
+                  onClick={() => setTestKeyInput('tos_live_ac_94f2_demo_ingestion_secret')}
+                >
+                  Fill demo Acme key
+                </button>
+              )}
+            </div>
+            <form onSubmit={handleVerifyApiKey} className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                value={testKeyInput}
+                onChange={(e) => setTestKeyInput(e.target.value)}
+                placeholder="Paste raw API key (tos_live_...)"
+                className="font-mono text-xs"
+              />
+              <Select value={testScope} onValueChange={(v) => setTestScope(v as Permission)}>
+                <SelectTrigger className="w-full font-mono text-xs sm:w-48">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {API_KEY_SCOPES.map((s) => (
+                    <SelectItem key={s} value={s}>
+                      {s}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value="billing:manage">billing:manage</SelectItem>
+                </SelectContent>
+              </Select>
+              <Button type="submit" size="sm" variant="outline" disabled={verifyingKey}>
+                {verifyingKey ? 'Verifying...' : 'Verify Key'}
+              </Button>
+            </form>
+            {verifyResult && (
+              <div
+                className={`mt-3 flex items-start justify-between gap-3 rounded-brand border p-3 text-xs ${
+                  verifyResult.valid
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                    : 'border-red-200 bg-red-50 text-red-900'
+                }`}
+              >
+                <div className="flex items-start gap-2">
+                  {verifyResult.valid ? (
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                  ) : (
+                    <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                  )}
+                  <span className="font-mono text-[11px]">{verifyResult.reason}</span>
+                </div>
+                <Badge variant={verifyResult.valid ? 'success' : 'destructive'}>
+                  {verifyResult.status}
+                </Badge>
+              </div>
+            )}
+          </div>
         </Card>
       )}
 
@@ -515,15 +651,28 @@ export function BillingPage() {
                     {new Date(inv.issuedAt).toLocaleDateString()}
                   </TableCell>
                   <TableCell className="text-right">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-xs"
-                      onClick={() => handleDownloadInvoice(inv)}
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      Download
-                    </Button>
+                    <div className="inline-flex items-center gap-1">
+                      {inv.status === 'open' && can('billing:manage') && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={mutating}
+                          className="h-7 text-xs"
+                          onClick={() => void handlePayInvoice(inv)}
+                        >
+                          Pay Now
+                        </Button>
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-xs"
+                        onClick={() => handleDownloadInvoice(inv)}
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Download
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}

@@ -16,6 +16,15 @@ const brandingSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const dailyUsageSchema = new mongoose.Schema(
+  {
+    day: { type: String, required: true },
+    requests: { type: Number, default: 0 },
+    errors: { type: Number, default: 0 },
+  },
+  { _id: false }
+);
+
 const tenantSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
@@ -23,8 +32,15 @@ const tenantSchema = new mongoose.Schema(
     plan: { type: String, enum: ['starter', 'growth', 'enterprise'], default: 'growth' },
     status: { type: String, enum: ['active', 'trial', 'suspended'], default: 'active' },
     seatsLimit: { type: Number, default: 25 },
-    apiQuotaMonthly: { type: Number, default: 250000 },
+    apiQuotaMonthly: { type: Number, default: 100000 },
+    apiCallsUsed: { type: Number, default: 0 },
+    monthlySpendUsd: { type: Number, default: 390 },
+    activeDeployments: { type: Number, default: 4 },
+    p95LatencyMs: { type: Number, default: 48 },
+    uptimePct: { type: Number, default: 99.95 },
+    region: { type: String, default: 'us-east-1' },
     branding: { type: brandingSchema, required: true },
+    usageSeries: { type: [dailyUsageSchema], default: [] },
   },
   { timestamps: true }
 );

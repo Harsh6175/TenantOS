@@ -1,11 +1,12 @@
-import { useState } from 'react';
-import { Lock, Search, ShieldAlert, ShieldCheck, Terminal } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Download, Lock, Search, ShieldAlert, ShieldCheck, Terminal } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useRBAC } from '@/context/RBACContext';
 import { useTenant } from '@/context/TenantContext';
 import { formatRelativeTime } from '@/lib/utils';
 import { saasService } from '@/services/saasService';
 import { EmptyState } from '@/components/shared/EmptyState';
+import { StatusAlert, StatusBanner } from '@/components/shared/StatusAlert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -26,10 +27,10 @@ import {
   TableRow,
 } from '@/components/ui/table';
 
-const PROBE_TARGETS = [
-  { id: 'ten_acme', label: 'ten_acme (Acme Cloud Corp)' },
-  { id: 'ten_northstar', label: 'ten_northstar (Northstar Logistics)' },
-  { id: 'ten_meridian', label: 'ten_meridian (Meridian BioLabs)' },
+const DEFAULT_PROBE_TARGETS = [
+  { id: 'ten_acme', name: 'Acme Cloud Corp', slug: 'acme-cloud' },
+  { id: 'ten_northstar', name: 'Northstar Logistics', slug: 'northstar' },
+  { id: 'ten_meridian', name: 'Meridian BioLabs', slug: 'meridian' },
 ];
 
 interface ProbeRun {
@@ -45,12 +46,29 @@ export function SecurityPage() {
   const { snapshot, refreshSnapshot } = useTenant();
   const { can } = useRBAC();
 
+  const [probeTargets, setProbeTargets] = useState(DEFAULT_PROBE_TARGETS);
   const [probeTarget, setProbeTarget] = useState('ten_northstar');
   const [probeHistory, setProbeHistory] = useState<ProbeRun[]>([]);
   const [probing, setProbing] = useState(false);
 
   const [outcomeFilter, setOutcomeFilter] = useState<'all' | 'allowed' | 'denied'>('all');
   const [auditSearch, setAuditSearch] = useState('');
+  const [exportStatus, setExportStatus] = useState<StatusBanner | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    saasService
+      .listPublicTenants()
+      .then((list) => {
+        if (!cancelled && list.length > 0) {
+          setProbeTargets(list);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [snapshot?.tenant.id]);
 
   if (!session || !snapshot) return null;
 
@@ -99,6 +117,58 @@ export function SecurityPage() {
     }
   };
 
+  const handleExportAudit = async (format: 'json' | 'csv') => {
+    try {
+      const data = await saasService.exportAuditLogs(session);
+      let content = '';
+      let mime = 'application/json';
+      if (format === 'json') {
+        content = JSON.stringify(data, null, 2);
+      } else {
+        mime = 'text/csv;charset=utf-8';
+        const header = 'id,tenantId,actorEmail,actorRole,action,resource,outcome,ipAddress,detail,createdAt';
+        const escapeCsv = (val: string) => `"${String(val || '').replace(/"/g, '""')}"`;
+        const rows = data.logs.map((l) =>
+          [
+            l.id,
+            l.tenantId,
+            l.actorEmail,
+            l.actorRole,
+            l.action,
+            l.resource,
+            l.outcome,
+            l.ipAddress,
+            l.detail,
+            l.createdAt,
+          ]
+            .map(escapeCsv)
+            .join(',')
+        );
+        content = [header, ...rows].join('\n');
+      }
+
+      const fileName = `${tenant.slug}-audit-logs.${format}`;
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      setExportStatus({
+        type: 'ok',
+        text: `Exported ${data.logs.length} tenant-isolated audit events to ${fileName}.`,
+      });
+    } catch (err) {
+      setExportStatus({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to export audit logs',
+      });
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -110,6 +180,8 @@ export function SecurityPage() {
           security events.
         </p>
       </div>
+
+      <StatusAlert status={exportStatus} onDismiss={() => setExportStatus(null)} />
 
       <div className="grid gap-6 lg:grid-cols-12">
         {/* JWT Claims Inspector */}
@@ -157,9 +229,10 @@ export function SecurityPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {PROBE_TARGETS.map((t) => (
+                  {probeTargets.map((t) => (
                     <SelectItem key={t.id} value={t.id}>
-                      {t.label} {t.id === tenant.id ? '— Current (Allowed)' : '— Foreign (Denied)'}
+                      {t.id} ({t.name}){' '}
+                      {t.id === tenant.id ? '— Current (Allowed)' : '— Foreign (Denied)'}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -235,7 +308,7 @@ export function SecurityPage() {
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-full sm:w-56">
+            <div className="relative w-full sm:w-52">
               <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
               <Input
                 value={auditSearch}
@@ -248,7 +321,7 @@ export function SecurityPage() {
               value={outcomeFilter}
               onValueChange={(v) => setOutcomeFilter(v as 'all' | 'allowed' | 'denied')}
             >
-              <SelectTrigger className="h-8 w-40 text-xs">
+              <SelectTrigger className="h-8 w-36 text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -257,6 +330,24 @@ export function SecurityPage() {
                 <SelectItem value="denied">Denied / Blocked</SelectItem>
               </SelectContent>
             </Select>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs"
+              onClick={() => void handleExportAudit('json')}
+            >
+              <Download className="h-3.5 w-3.5" />
+              JSON
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs"
+              onClick={() => void handleExportAudit('csv')}
+            >
+              <Download className="h-3.5 w-3.5" />
+              CSV
+            </Button>
           </div>
         </CardHeader>
 

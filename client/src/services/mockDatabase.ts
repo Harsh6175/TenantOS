@@ -20,6 +20,8 @@ export interface MockStoreState {
   apiKeys: ApiKeyRecord[];
   invoices: InvoiceRecord[];
   auditLogs: AuditLogEntry[];
+  inviteTokenMap?: Record<string, string>;
+  apiKeySecretMap?: Record<string, string>;
 }
 
 const STORAGE_KEY = 'tenantos_saas_store_v1';
@@ -87,6 +89,7 @@ export function createInitialMockStore(): MockStoreState {
           logoText: 'AC',
           primaryColor: '#0F172A',
           accentColor: '#0284C7',
+          surfaceTheme: 'light',
           radius: 'soft',
         },
         usageSeries: [
@@ -121,6 +124,7 @@ export function createInitialMockStore(): MockStoreState {
           logoText: 'NS',
           primaryColor: '#064E3B',
           accentColor: '#059669',
+          surfaceTheme: 'light',
           radius: 'sharp',
         },
         usageSeries: [
@@ -155,6 +159,7 @@ export function createInitialMockStore(): MockStoreState {
           logoText: 'MB',
           primaryColor: '#18181B',
           accentColor: '#D97706',
+          surfaceTheme: 'light',
           radius: 'round',
         },
         usageSeries: [
@@ -557,6 +562,16 @@ export function createInitialMockStore(): MockStoreState {
         createdAt: daysAgo(1),
       },
     ],
+    inviteTokenMap: {
+      tos_inv_demo_acme_devon_84f1e92a: 'inv_1',
+      tos_inv_demo_northstar_ops_19c477b0: 'inv_2',
+    },
+    apiKeySecretMap: {
+      tos_live_ac_94f2_demo_ingestion_secret: 'key_1',
+      tos_live_ac_31d8_demo_billing_secret: 'key_2',
+      tos_live_ns_77a1_demo_customs_secret: 'key_3',
+      tos_live_mb_52e9_demo_lims_secret: 'key_4',
+    },
   };
 }
 

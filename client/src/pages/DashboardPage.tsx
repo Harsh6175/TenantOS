@@ -10,6 +10,7 @@ import {
   Server,
   ShieldCheck,
   Users,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useRBAC } from '@/context/RBACContext';
@@ -25,11 +26,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 
 export function DashboardPage() {
   const { session } = useAuth();
-  const { snapshot, isLoading, refreshSnapshot } = useTenant();
+  const { snapshot, isLoading, refreshSnapshot, simulateTraffic } = useTenant();
   const { can, effectiveRole, effectivePermissions } = useRBAC();
   const [exportStatus, setExportStatus] = useState<StatusBanner | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isSimulating, setIsSimulating] = useState(false);
 
   if (isLoading && !snapshot) {
     return (
@@ -73,6 +75,24 @@ export function DashboardPage() {
       });
     } finally {
       setIsRefreshing(false);
+    }
+  };
+
+  const handleSimulateTraffic = async () => {
+    setIsSimulating(true);
+    try {
+      await simulateTraffic(1250);
+      setExportStatus({
+        type: 'ok',
+        text: 'Recorded +1,250 API requests against tenant gateway quota and audit ledger.',
+      });
+    } catch (err) {
+      setExportStatus({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to simulate API traffic.',
+      });
+    } finally {
+      setIsSimulating(false);
     }
   };
 
@@ -130,10 +150,20 @@ export function DashboardPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline" className="font-mono text-xs">
             Region: {tenant.region}
           </Badge>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void handleSimulateTraffic()}
+            disabled={isSimulating || isLoading}
+            title="Simulate +1,250 API requests"
+          >
+            <Zap className="h-3.5 w-3.5 text-brand-accent" />
+            {isSimulating ? 'Recording...' : 'Simulate Traffic'}
+          </Button>
           <Button
             variant="outline"
             size="sm"

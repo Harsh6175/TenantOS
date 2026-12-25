@@ -1,12 +1,22 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
+import { apiRequest, isLiveBackendEnabled } from '@/lib/apiClient';
 import { saasService } from '@/services/saasService';
-import { AuthSession } from '@/types/saas';
+import {
+  AcceptInviteInput,
+  AccountProfileUpdate,
+  AuthSession,
+  WorkspaceSignupInput,
+} from '@/types/saas';
 
 interface AuthContextValue {
   session: AuthSession | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (email: string, password: string, workspaceSlug?: string) => Promise<void>;
+  registerWorkspace: (input: WorkspaceSignupInput) => Promise<void>;
+  acceptInvitation: (input: AcceptInviteInput) => Promise<void>;
+  updateProfile: (updates: AccountProfileUpdate) => Promise<void>;
+  rotateSessions: () => Promise<void>;
   switchTenant: (tenantId: string) => Promise<void>;
   logout: () => void;
 }
@@ -54,6 +64,57 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [persistSession]
   );
 
+  const registerWorkspace = useCallback(
+    async (input: WorkspaceSignupInput) => {
+      setIsLoading(true);
+      try {
+        const nextSession = await saasService.registerWorkspace(input);
+        persistSession(nextSession);
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [persistSession]
+  );
+
+  const acceptInvitation = useCallback(
+    async (input: AcceptInviteInput) => {
+      setIsLoading(true);
+      try {
+        const nextSession = await saasService.acceptInvitationToken(input);
+        persistSession(nextSession);
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [persistSession]
+  );
+
+  const updateProfile = useCallback(
+    async (updates: AccountProfileUpdate) => {
+      if (!session) throw new Error('Not authenticated');
+      setIsLoading(true);
+      try {
+        const nextSession = await saasService.updateAccountProfile(session, updates);
+        persistSession(nextSession);
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [session, persistSession]
+  );
+
+  const rotateSessions = useCallback(async () => {
+    if (!session) throw new Error('Not authenticated');
+    setIsLoading(true);
+    try {
+      const nextSession = await saasService.rotateMySessions(session);
+      persistSession(nextSession);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [session, persistSession]);
+
   const switchTenant = useCallback(
     async (tenantId: string) => {
       if (!session) return;
@@ -69,6 +130,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(() => {
+    if (isLiveBackendEnabled()) {
+      void apiRequest('/auth/logout', { method: 'POST' }).catch(() => undefined);
+    }
     persistSession(null);
   }, [persistSession]);
 
@@ -79,6 +143,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthenticated: Boolean(session),
         isLoading,
         login,
+        registerWorkspace,
+        acceptInvitation,
+        updateProfile,
+        rotateSessions,
         switchTenant,
         logout,
       }}
