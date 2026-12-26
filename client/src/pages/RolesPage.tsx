@@ -55,6 +55,7 @@ export function RolesPage() {
   const [editError, setEditError] = useState<string | null>(null);
 
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deletingRole, setDeletingRole] = useState<Role | null>(null);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<StatusBanner | null>(null);
 
@@ -235,21 +236,40 @@ export function RolesPage() {
     }
   };
 
+  const openDeleteConfirm = (role: Role) => {
+    if (!can('roles:delete') || role.isSystem) return;
+    const assignedCount = members.filter((m) => m.roleId === role.id).length;
+    if (assignedCount > 0) {
+      setFeedback({
+        type: 'err',
+        text: `Cannot delete "${role.name}" — ${assignedCount} user${assignedCount === 1 ? '' : 's'} still assigned. Reassign those users to another role first.`,
+      });
+      return;
+    }
+    setSelectedRoleId(role.id);
+    setDeletingRole(role);
+    setFeedback(null);
+    setDeleteConfirmOpen(true);
+  };
+
   const confirmDeleteRole = async () => {
+    const target = deletingRole;
+    if (!target || target.isSystem) return;
     setSaving(true);
     setFeedback(null);
     try {
-      const deletedName = activeRole.name;
-      await deleteRole(activeRole.id);
-      setSelectedRoleId(roles[0]?.id || '');
+      await deleteRole(target.id);
+      setSelectedRoleId(roles.find((r) => r.id !== target.id)?.id || '');
       setDeleteConfirmOpen(false);
-      setFeedback({ type: 'ok', text: `Deleted custom role "${deletedName}".` });
+      setDeletingRole(null);
+      setFeedback({ type: 'ok', text: `Deleted custom role "${target.name}".` });
     } catch (err) {
       setFeedback({
         type: 'err',
         text: err instanceof Error ? err.message : 'Failed to delete role',
       });
       setDeleteConfirmOpen(false);
+      setDeletingRole(null);
     } finally {
       setSaving(false);
     }
@@ -399,9 +419,11 @@ export function RolesPage() {
               memberCount={members.filter((m) => m.roleId === r.id).length}
               selected={activeRole.id === r.id}
               canEdit={can('roles:update')}
+              canDelete={can('roles:delete')}
               onSelect={setSelectedRoleId}
               onEditRole={openEditModal}
               onManagePermissions={handleManagePermissions}
+              onDeleteRole={openDeleteConfirm}
             />
           ))}
         </div>
@@ -441,7 +463,7 @@ export function RolesPage() {
                     variant="outline"
                     size="sm"
                     className="text-red-600 hover:text-red-700"
-                    onClick={() => setDeleteConfirmOpen(true)}
+                    onClick={() => openDeleteConfirm(activeRole)}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     Delete Role
@@ -597,9 +619,12 @@ export function RolesPage() {
       {/* Delete Role Confirmation */}
       <ConfirmDialog
         open={deleteConfirmOpen}
-        onOpenChange={setDeleteConfirmOpen}
-        title={`Delete Custom Role "${activeRole.name}"?`}
-        description="This custom role will be permanently removed from the tenant. Roles with assigned members cannot be deleted until members are reassigned."
+        onOpenChange={(open) => {
+          setDeleteConfirmOpen(open);
+          if (!open) setDeletingRole(null);
+        }}
+        title={`Delete Custom Role "${deletingRole?.name || activeRole.name}"?`}
+        description={`"${deletingRole?.name || activeRole.name}" will be permanently removed from ${snapshot.tenant.name}. Roles with assigned members cannot be deleted until those users are reassigned.`}
         confirmLabel="Delete Role"
         loading={saving}
         onConfirm={confirmDeleteRole}

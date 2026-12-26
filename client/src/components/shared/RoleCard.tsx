@@ -4,6 +4,7 @@ import {
   Pencil,
   ShieldCheck,
   SlidersHorizontal,
+  Trash2,
   UserCog,
   Users,
   type LucideIcon,
@@ -30,9 +31,11 @@ interface RoleCardProps {
   memberCount: number;
   selected: boolean;
   canEdit: boolean;
+  canDelete?: boolean;
   onSelect: (roleId: string) => void;
   onEditRole: (role: Role) => void;
   onManagePermissions: (role: Role) => void;
+  onDeleteRole?: (role: Role) => void;
 }
 
 export function RoleCard({
@@ -40,9 +43,11 @@ export function RoleCard({
   memberCount,
   selected,
   canEdit,
+  canDelete = false,
   onSelect,
   onEditRole,
   onManagePermissions,
+  onDeleteRole,
 }: RoleCardProps) {
   const { Icon, iconClassName } = ROLE_PRESENTATION[role.name] || DEFAULT_PRESENTATION;
 
@@ -116,6 +121,18 @@ export function RoleCard({
             <SlidersHorizontal className="h-3.5 w-3.5" />
             Manage Permissions
           </Button>
+          {!role.isSystem && canDelete && onDeleteRole && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="ml-auto text-red-600 hover:text-red-700"
+              onClick={() => onDeleteRole(role)}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete
+            </Button>
+          )}
         </div>
       </div>
     </Card>
