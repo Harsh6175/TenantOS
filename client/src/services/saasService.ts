@@ -836,8 +836,8 @@ export const saasService = {
       (r) => r.id === roleId && r.tenantId === session.claims.tenantId
     );
     if (!target) throw new Error('Role not found in this tenant');
-    if (target.isSystem && target.name === 'Admin') {
-      throw new Error('System Admin role permissions are locked against lockout');
+    if (target.isSystem) {
+      throw new Error(`System role "${target.name}" permissions are locked against modification`);
     }
 
     target.permissions = Array.from(new Set(permissions));

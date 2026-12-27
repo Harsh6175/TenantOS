@@ -33,6 +33,26 @@ import { Textarea } from '@/components/ui/textarea';
 
 type AccessLevel = 'custom' | 'viewer' | 'manager' | 'admin';
 
+const MATRIX_PERMISSION_LABELS: Array<{ key: Permission; label: string }> = [
+  { key: 'dashboard:view', label: 'View Dashboard' },
+  { key: 'users:read', label: 'View Users' },
+  { key: 'users:invite', label: 'Invite Users' },
+  { key: 'users:update_role', label: 'Edit Users' },
+  { key: 'users:remove', label: 'Delete Users' },
+  { key: 'roles:update', label: 'Manage Roles' },
+  { key: 'branding:write', label: 'Manage Branding' },
+  { key: 'billing:read', label: 'View Billing' },
+  { key: 'billing:manage', label: 'Edit Billing' },
+  { key: 'audit:read', label: 'View Audit Logs' },
+];
+
+const MATRIX_PERMISSIONS: PermissionDefinition[] = MATRIX_PERMISSION_LABELS.map(
+  ({ key, label }) => ({
+    ...PERMISSION_CATALOG.find((item) => item.key === key)!,
+    label,
+  })
+);
+
 export function RolesPage() {
   const { snapshot } = useTenant();
   const { can, createRole, updateRolePermissions, updateRoleDetails, deleteRole } = useRBAC();
@@ -61,7 +81,7 @@ export function RolesPage() {
 
   const groupedCatalog = useMemo(() => {
     const groups = new Map<PermissionDefinition['resource'], PermissionDefinition[]>();
-    for (const item of PERMISSION_CATALOG) {
+    for (const item of MATRIX_PERMISSIONS) {
       const list = groups.get(item.resource) || [];
       list.push(item);
       groups.set(item.resource, list);
@@ -113,8 +133,7 @@ export function RolesPage() {
 
   if (!snapshot || !activeRole) return null;
 
-  const isLockedAdmin = activeRole.isSystem && activeRole.name === 'Admin';
-  const canEditMatrix = can('roles:update') && !isLockedAdmin;
+  const canEditMatrix = can('roles:update') && !activeRole.isSystem;
 
   const handleToggleDraft = (perm: Permission, enabled: boolean) => {
     if (!canEditMatrix) return;
@@ -435,7 +454,7 @@ export function RolesPage() {
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <CardTitle className="text-lg">{activeRole.name} Permission Matrix</CardTitle>
-                  {isLockedAdmin && (
+                  {activeRole.isSystem && (
                     <Badge variant="outline" className="gap-1 text-[11px]">
                       <Lock className="h-3 w-3" />
                       Locked Baseline
@@ -451,7 +470,7 @@ export function RolesPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {can('roles:update') && !isLockedAdmin && (
+                {can('roles:update') && !activeRole.isSystem && (
                   <Button variant="outline" size="sm" onClick={() => openEditModal(activeRole)}>
                     <Pencil className="h-3.5 w-3.5" />
                     Edit Role
@@ -472,7 +491,7 @@ export function RolesPage() {
               </div>
             </div>
 
-            {canEditMatrix && (
+            {canEditMatrix ? (
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-brand border border-border bg-muted/40 px-3 py-2">
                 <span className="text-xs text-muted-foreground">
                   {hasUnsavedChanges
@@ -497,9 +516,16 @@ export function RolesPage() {
                     onClick={() => void handleSavePermissions()}
                   >
                     <Save className="h-3.5 w-3.5" />
-                    {saving ? 'Saving...' : 'Save Permission Changes'}
+                    {saving ? 'Saving...' : 'Save Permissions'}
                   </Button>
                 </div>
+              </div>
+            ) : (
+              <div className="mt-4 flex items-center gap-2 rounded-brand border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                <Lock className="h-3.5 w-3.5 shrink-0" />
+                {activeRole.isSystem
+                  ? `System role "${activeRole.name}" permissions are locked to preserve baseline RBAC.`
+                  : 'You need roles:update permission to edit this permission matrix.'}
               </div>
             )}
           </CardHeader>
@@ -530,7 +556,7 @@ export function RolesPage() {
                           <p className="mt-0.5 text-xs text-muted-foreground">{p.description}</p>
                         </div>
                         <Switch
-                          aria-label={`Toggle ${p.key} for ${activeRole.name}`}
+                          aria-label={`Toggle ${p.label} for ${activeRole.name}`}
                           checked={enabled}
                           disabled={!canEditMatrix || saving}
                           onCheckedChange={(val) => handleToggleDraft(p.key, val)}
