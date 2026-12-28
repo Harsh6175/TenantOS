@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Globe, ImagePlus, Mail, Palette, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import { useRBAC } from '@/context/RBACContext';
-import { useTenant } from '@/context/TenantContext';
+import { applyBrandingToRoot, useTenant } from '@/context/TenantContext';
 import { getContrastForeground, hexToTint } from '@/lib/utils';
 import { RadiusPreset, SurfaceTheme, TenantBranding } from '@/types/saas';
 import { StatusAlert, StatusBanner } from '@/components/shared/StatusAlert';
@@ -10,6 +10,14 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+
+const DEFAULT_PRIMARY_COLOR = '#0F172A';
+const DEFAULT_ACCENT_COLOR = '#0284C7';
+const DEFAULT_COMPANY_NAMES: Record<string, string> = {
+  ten_acme: 'Acme Cloud',
+  ten_northstar: 'Northstar Freight OS',
+  ten_meridian: 'Meridian Portal',
+};
 
 const BRAND_PRESETS: Array<{ name: string; primary: string; accent: string }> = [
   { name: 'Slate Cobalt', primary: '#0F172A', accent: '#0284C7' },
@@ -33,6 +41,14 @@ export function BrandingPage() {
       setForm(snapshot.tenant.branding);
     }
   }, [snapshot?.tenant.id, snapshot?.tenant.branding]);
+
+  // Inject CSS custom properties immediately as the form changes for a live preview,
+  // restoring the last saved branding when leaving without saving.
+  useEffect(() => {
+    if (!form) return;
+    applyBrandingToRoot(form);
+    return () => applyBrandingToRoot(snapshot?.tenant.branding);
+  }, [form, snapshot?.tenant.branding]);
 
   if (!snapshot || !form) return null;
 
@@ -89,6 +105,18 @@ export function BrandingPage() {
 
   const handleResetToSaved = () => {
     setForm(snapshot.tenant.branding);
+    setStatus(null);
+  };
+
+  const handleResetToDefault = () => {
+    setForm({
+      ...form,
+      companyName: DEFAULT_COMPANY_NAMES[snapshot.tenant.id] || snapshot.tenant.name,
+      primaryColor: DEFAULT_PRIMARY_COLOR,
+      accentColor: DEFAULT_ACCENT_COLOR,
+      radius: 'soft',
+      surfaceTheme: 'light',
+    });
     setStatus(null);
   };
 
@@ -372,7 +400,7 @@ export function BrandingPage() {
                 <div className="flex flex-wrap items-center gap-2 pt-2">
                   <Button type="submit" disabled={saving}>
                     <Sparkles className="h-4 w-4" />
-                    {saving ? 'Applying Theme...' : 'Save & Apply Branding'}
+                    {saving ? 'Applying Theme...' : 'Save Branding'}
                   </Button>
                   <Button
                     type="button"
@@ -382,6 +410,14 @@ export function BrandingPage() {
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     Reset
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={saving}
+                    onClick={handleResetToDefault}
+                  >
+                    Reset to Default
                   </Button>
                 </div>
               )}
