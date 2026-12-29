@@ -19,6 +19,10 @@ const DEFAULT_COMPANY_NAMES: Record<string, string> = {
   ten_meridian: 'Meridian Portal',
 };
 
+const ALLOWED_LOGO_EXTENSIONS = ['png', 'jpg', 'jpeg', 'svg'];
+const ALLOWED_LOGO_MIME_TYPES = ['image/png', 'image/jpeg', 'image/svg+xml'];
+const MAX_LOGO_SIZE_BYTES = 512 * 1024;
+
 const BRAND_PRESETS: Array<{ name: string; primary: string; accent: string }> = [
   { name: 'Slate Cobalt', primary: '#0F172A', accent: '#0284C7' },
   { name: 'Forest Emerald', primary: '#064E3B', accent: '#059669' },
@@ -54,13 +58,26 @@ export function BrandingPage() {
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setStatus({ type: 'err', text: 'Please select a valid PNG, JPG, SVG, or WebP logo file.' });
+
+    const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
+    const isAllowedType =
+      (file.type === '' || ALLOWED_LOGO_MIME_TYPES.includes(file.type)) &&
+      ALLOWED_LOGO_EXTENSIONS.includes(extension);
+
+    if (!isAllowedType) {
+      setStatus({
+        type: 'err',
+        text: `Unsupported file "${file.name}". Upload a PNG, JPG, JPEG, or SVG image (max 512 KB).`,
+      });
       return;
     }
-    if (file.size > 512 * 1024) {
-      setStatus({ type: 'err', text: 'Logo image must be under 512 KB.' });
+    if (file.size > MAX_LOGO_SIZE_BYTES) {
+      setStatus({
+        type: 'err',
+        text: `"${file.name}" is ${(file.size / 1024).toFixed(0)} KB. Company logo images must be 512 KB or smaller.`,
+      });
       return;
     }
 
@@ -70,9 +87,15 @@ export function BrandingPage() {
         setForm((prev) => (prev ? { ...prev, logoUrl: reader.result as string } : prev));
         setStatus({
           type: 'ok',
-          text: `Loaded "${file.name}" into live preview. Save branding to apply across the sidebar.`,
+          text: `Loaded "${file.name}" into live preview. Save branding to apply it to the workspace.`,
         });
       }
+    };
+    reader.onerror = () => {
+      setStatus({
+        type: 'err',
+        text: `Could not read "${file.name}". Please try another PNG, JPG, JPEG, or SVG image.`,
+      });
     };
     reader.readAsDataURL(file);
   };
@@ -80,6 +103,10 @@ export function BrandingPage() {
   const handleClearLogo = () => {
     setForm({ ...form, logoUrl: '' });
     if (fileInputRef.current) fileInputRef.current.value = '';
+    setStatus({
+      type: 'ok',
+      text: 'Logo removed from preview. Save branding to update the workspace.',
+    });
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -181,7 +208,7 @@ export function BrandingPage() {
                     <input
                       ref={fileInputRef}
                       type="file"
-                      accept="image/png,image/jpeg,image/svg+xml,image/webp"
+                      accept=".png,.jpg,.jpeg,.svg,image/png,image/jpeg,image/svg+xml"
                       disabled={!canEdit}
                       onChange={handleLogoUpload}
                       className="hidden"
@@ -194,7 +221,7 @@ export function BrandingPage() {
                       onClick={() => fileInputRef.current?.click()}
                     >
                       <ImagePlus className="h-3.5 w-3.5" />
-                      Upload Logo
+                      {form.logoUrl ? 'Replace Logo' : 'Upload Company Logo'}
                     </Button>
                     {form.logoUrl && (
                       <Button
@@ -206,11 +233,11 @@ export function BrandingPage() {
                         onClick={handleClearLogo}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                        Remove
+                        Remove Logo
                       </Button>
                     )}
                     <span className="text-[11px] text-muted-foreground">
-                      PNG, SVG, JPG or WebP (max 512 KB)
+                      PNG, JPG, JPEG or SVG (max 512 KB)
                     </span>
                   </div>
                 </div>
