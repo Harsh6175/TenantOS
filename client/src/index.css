@@ -38,6 +38,49 @@
     --brand-radius: 0.5rem;
   }
 
+  .dark {
+    --background: 222 47% 8%;
+    --foreground: 210 40% 96%;
+
+    --card: 222 47% 11%;
+    --card-foreground: 210 40% 96%;
+
+    --primary: 210 40% 96%;
+    --primary-foreground: 222 47% 11%;
+
+    --secondary: 217 33% 17%;
+    --secondary-foreground: 210 40% 96%;
+
+    --muted: 217 33% 16%;
+    --muted-foreground: 215 20% 68%;
+
+    --accent: 217 33% 18%;
+    --accent-foreground: 210 40% 96%;
+
+    --destructive: 0 63% 45%;
+    --destructive-foreground: 0 0% 98%;
+
+    --border: 217 33% 22%;
+    --input: 217 33% 24%;
+    --ring: 199 89% 55%;
+  }
+
+  /* Tenant surface theme variants adapt to both light and dark modes */
+  :root[data-surface-theme='slate'] {
+    --background: 215 28% 94%;
+    --card: 210 33% 98%;
+    --muted: 214 24% 89%;
+    --border: 214 22% 82%;
+  }
+
+  .dark[data-surface-theme='slate'] {
+    --background: 215 28% 7%;
+    --card: 214 25% 13%;
+    --muted: 214 22% 19%;
+    --border: 214 20% 25%;
+    --input: 214 20% 27%;
+  }
+
   * {
     @apply border-border;
   }
@@ -51,6 +94,25 @@
   body {
     @apply bg-background text-foreground;
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    transition: background-color 220ms ease, color 220ms ease;
+  }
+
+  html.theme-transition,
+  html.theme-transition *,
+  html.theme-transition *::before,
+  html.theme-transition *::after {
+    transition-property: background-color, border-color, color, fill, stroke, box-shadow;
+    transition-duration: 220ms;
+    transition-timing-function: ease;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html.theme-transition,
+    html.theme-transition *,
+    html.theme-transition *::before,
+    html.theme-transition *::after {
+      transition: none;
+    }
   }
 
   code,

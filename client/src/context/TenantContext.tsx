@@ -32,10 +32,7 @@ export function applyBrandingToRoot(branding?: TenantBranding) {
     root.style.setProperty('--brand-accent-fg', '#FFFFFF');
     root.style.setProperty('--brand-tint', 'rgba(2, 132, 199, 0.08)');
     root.style.setProperty('--brand-radius', '0.5rem');
-    root.style.setProperty('--background', '210 20% 98%');
-    root.style.setProperty('--card', '0 0% 100%');
-    root.style.setProperty('--muted', '210 25% 95%');
-    root.style.setProperty('--border', '214 24% 89%');
+    delete root.dataset.surfaceTheme;
     return;
   }
 
@@ -45,18 +42,8 @@ export function applyBrandingToRoot(branding?: TenantBranding) {
   root.style.setProperty('--brand-accent-fg', getContrastForeground(branding.accentColor));
   root.style.setProperty('--brand-tint', hexToTint(branding.accentColor, 0.09));
   root.style.setProperty('--brand-radius', RADIUS_MAP[branding.radius] || '0.5rem');
-
-  if (branding.surfaceTheme === 'slate') {
-    root.style.setProperty('--background', '215 28% 94%');
-    root.style.setProperty('--card', '210 33% 98%');
-    root.style.setProperty('--muted', '214 24% 89%');
-    root.style.setProperty('--border', '214 22% 82%');
-  } else {
-    root.style.setProperty('--background', '210 20% 98%');
-    root.style.setProperty('--card', '0 0% 100%');
-    root.style.setProperty('--muted', '210 25% 95%');
-    root.style.setProperty('--border', '214 24% 89%');
-  }
+  // Surface tokens live in index.css so light/dark mode and tenant surface themes compose cleanly.
+  root.dataset.surfaceTheme = branding.surfaceTheme === 'slate' ? 'slate' : 'light';
 }
 
 export function TenantProvider({ children }: { children: React.ReactNode }) {

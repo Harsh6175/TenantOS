@@ -1,9 +1,10 @@
 import { Link } from 'react-router-dom';
-import { Building2, Eye, ExternalLink, LogOut, Menu, RotateCcw, Shield } from 'lucide-react';
+import { Building2, Eye, ExternalLink, LogOut, Menu, Moon, RotateCcw, Shield, Sun } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useRBAC } from '@/context/RBACContext';
 import { useTenant } from '@/context/TenantContext';
 import { isLiveBackendEnabled } from '@/lib/apiClient';
+import { useTheme } from '@/lib/theme';
 import { saasService } from '@/services/saasService';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -23,6 +24,7 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
   const { session, switchTenant, logout } = useAuth();
   const { snapshot, refreshSnapshot } = useTenant();
   const { activeRole, effectiveRole, setSimulatedRoleId, isSimulatingRole } = useRBAC();
+  const { theme, toggleTheme } = useTheme();
 
   if (!session) return null;
 
@@ -55,7 +57,7 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
           >
             <SelectTrigger
               aria-label="Switch active tenant workspace"
-              className="h-8 w-[185px] text-xs font-medium sm:w-[230px]"
+              className="h-8 w-[150px] text-xs font-medium sm:w-[230px]"
             >
               <SelectValue placeholder="Select organization" />
             </SelectTrigger>
@@ -137,6 +139,20 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
             </p>
           </div>
         </Link>
+
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={toggleTheme}
+          title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+        >
+          {theme === 'dark' ? (
+            <Sun className="h-4 w-4 text-muted-foreground" />
+          ) : (
+            <Moon className="h-4 w-4 text-muted-foreground" />
+          )}
+        </Button>
 
         <Button variant="ghost" size="icon" asChild title="View public website">
           <Link to="/" aria-label="View public website">
