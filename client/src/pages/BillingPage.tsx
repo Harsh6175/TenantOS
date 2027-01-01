@@ -25,6 +25,7 @@ import {
   PlanTier,
 } from '@/types/saas';
 import { ApiUsageChart } from '@/components/shared/ApiUsageChart';
+import { ApiUsageProgress } from '@/components/shared/ApiUsageProgress';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { StatusAlert, StatusBanner } from '@/components/shared/StatusAlert';
@@ -125,7 +126,6 @@ export function BillingPage() {
   if (!snapshot || !session) return null;
 
   const { tenant, invoices, apiKeys, members } = snapshot;
-  const quotaPct = Math.min(100, Math.round((tenant.apiCallsUsed / tenant.apiQuotaMonthly) * 100));
   const seatPct = Math.min(100, Math.round((members.length / tenant.seatsLimit) * 100));
 
   const confirmPlanChange = async () => {
@@ -277,20 +277,7 @@ export function BillingPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="flex items-baseline justify-between">
-              <span className="text-2xl font-semibold tabular-nums">
-                {formatNumber(tenant.apiCallsUsed)}
-              </span>
-              <span className="text-xs text-muted-foreground tabular-nums">
-                Limit: {formatNumber(tenant.apiQuotaMonthly)} / mo ({quotaPct}%)
-              </span>
-            </div>
-            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-muted">
-              <div
-                className="h-full rounded-full transition-all duration-300"
-                style={{ width: `${quotaPct}%`, backgroundColor: 'var(--brand-accent)' }}
-              />
-            </div>
+            <ApiUsageProgress used={tenant.apiCallsUsed} quota={tenant.apiQuotaMonthly} />
           </CardContent>
         </Card>
 
